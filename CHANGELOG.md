@@ -2,8 +2,30 @@
 
 ## Not released yet
 
-- Extended Luau: `world.logs([position, radius])` lists the felled trees and logs with their place, weight and species, and `world.remove_log(id)` takes one off the site (single player only). On `8bc760ee0dcf`, `c0b48cb517ec` and `778e4f870e24`. Asked for by MaxTheCarpenter. Not tried in a running site yet.
+- Extended Luau: `world.logs([position, radius])` lists the felled trees and logs with their place, weight and species, and `world.remove_log(id)` takes one off the site (single player only). On `8bc760ee0dcf`, `c0b48cb517ec`, `778e4f870e24`, `b9b1e6c63227` and `d92831bb5c11`. Asked for by MaxTheCarpenter. Not tried in a running site yet.
 - Extended Luau: changes a script asked for in the last frame of a site (`world.move`, `world.remove`, `world.complete_job`, `world.remove_log`) are dropped when that site closes, so they cant reach the next site.
+
+## 4.1.7
+
+- Added staging5 d92831bb5c11 (Steam 27700264), the December 26 staging5 update. Ported by Darkwiiyou. Public 8bc760ee0dcf, the earlier staging5 b9b1e6c63227, both staging4 builds and the older ones stay supported.
+- F10, events, extended Luau and changed game files follow the new build. The game keeps the mouse capture in two places there and its search for a free spot at the station takes one more value, both are handled.
+- SDK v5 is unchanged. Code mods that read game memory need their own update for this build.
+- Played in single player on the new build by Darkwiiyou: opening and closing F10, deliveries to the station up to the limit of 20 and send back. Not tried there: multiplayer, and the terrain, weather and job functions of extended Luau in a site. The maintainers checked it at start-up on every supported build and did not play it in a site.
+
+## 4.1.6
+
+- `world.move` works again on a site where a machine was removed or sent back earlier. Before, it answered true but the machine stayed where it was. Found by JellyBean87.
+- When `world.move` cannot move a machine, `mods/modloader.log` says so.
+- Same game builds as 4.1.5, SDK v5 is unchanged.
+- Checked with a test that has an empty machine slot, and at start-up on every supported build except staging5, which we do not have here. We did not play it in a site.
+
+## 4.1.5
+
+- Added staging5 b9b1e6c63227 (Steam 27678834), the December 25 staging5 update. Ported and tried in single player by syyyn: Bring to me, a paid delivery and a Luau move worked. Public 8bc760ee0dcf, both staging4 builds and the older ones stay supported.
+- On staging5 these are not tried in game yet: multiplayer, send back and remove, the weather and terrain setters, `world.complete_job`, and the camera and cab screen hooks for code mods. The maintainers did not test this build themselves. Please report problems with your mods/modloader.log.
+- `PlayerPos` on foot is right for code mods when F10, extended Luau and modder mode are all off. Found and fixed by Darkwiiyou.
+- SDK v5 is unchanged. Code mods that read game memory need their own update for this build.
+- The release files are built by GitHub from this code. SECURITY.md says how to check them.
 
 ## 4.1.4
 

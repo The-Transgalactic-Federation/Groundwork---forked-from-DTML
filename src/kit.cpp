@@ -101,6 +101,7 @@ struct LightBuild {
     uint32_t siteMachines, siteSeat, sitePlayer, siteWalkers;   // ml API: machine list, driven number, local player, first figure
     int posSlot;                                          // a machine's position in its vtable (0 = slot 22; checked per build with chk_posslot.py)
     bool counted = false;                                 // the site's lists: pointer and count (else pointer and end)
+    bool mouseAl = false;
 };
 static const LightBuild kLight[] = {
     { "d688fe6ae923", 32177152,
@@ -233,6 +234,26 @@ static const LightBuild kLight[] = {
       0x12864CE, 0x12863F6, 0x1867F70,
       { 0x2204A28, 0x1CC3258, 0x1CC3250, 0x2204AA0, 0x17F3250, 0x184548E },
       0x11870, 0x11A84, 0x11B34, 0x117A0, 31, true },
+    // Staging5 27678834. Mapped from c0b48cb517ec and checked against 778e4f870e24; the main loop keeps the site in r15.
+    { "b9b1e6c63227", 33545496,
+      0xCC4E30, { 0xEEE702, 0xEF143B },
+      0x414530,
+      0x9651F1, 0x943FA0, 0x95E59B, 0xCCF3B0, "488b8c24b00000004c89fa", 0,
+      0x95AFF0, "3a9c24a3020000", 7,
+      0x935476, 0x122C7B0, 0x95DEE7, 0x943A40, 0x122C60B, 0x122C69D,
+      0x1283D44, 0x1283C6C, 0x1865030,
+      { 0x21EAA68, 0x1CAB298, 0x1CAB290, 0x21EAAE0, 0x17F0310, 0x184254E },
+      0x117F0, 0x11A04, 0x11AB4, 0x11720, 31, true },
+    // Staging5 27700264 keeps the site in rdi and compares the mouse capture flag in al.
+    { "d92831bb5c11", 31951640,
+      0xC54450, { 0xE514A4, 0xE54317 },
+      0x430A30,
+      0x92498D, 0x9075A0, 0x924A18, 0xC60EA0, "4889fa488d8c2490320000", 1,
+      0x92006F, "3a842460040000", 7,
+      0x8F80F4, 0x115BDF0, 0x922F74, 0x907090, 0x115BC4B, 0x115BCDD,
+      0x11B4094, 0x11B3FBC, 0x178D7B0,
+      { 0x2065CC8, 0x1B56C98, 0x1B56C90, 0x2065D40, 0x1718A90, 0x176ACCE },
+      0x11820, 0x11A4C, 0x11B14, 0x11750, 31, true, true },
 };
 
 
@@ -246,6 +267,7 @@ extern "C" void KitHudLateThunkR12();
 extern "C" void KitHudThunkR14();
 extern "C" void KitHudLateThunkR14();
 extern "C" void KitMouseThunkBl();
+extern "C" void KitMouseThunkAl();
 extern "C" void KitLightSprings();
 extern "C" void KitLightTick(uintptr_t site) { ml::Tick(site); }
 
@@ -304,7 +326,7 @@ static bool PatchLight(const LightBuild& L) {
         memcpy(back, g_ib + L.mouseSite, L.mouseLen);
         absJmp(back + L.mouseLen, g_ib + L.mouseSite + L.mouseLen);
         g_kitMouseNext = (uint64_t)back;
-        absJmp(stubs + 0xA0, (void*)&KitMouseThunkBl);
+        absJmp(stubs + 0xA0, L.mouseAl ? (void*)&KitMouseThunkAl : (void*)&KitMouseThunkBl);
         w.Jmp(L.mouseSite, stubs + 0xA0, L.mouseLen - 5);
         ml::SetAvailable(ML_FRAME, true);
         got += " frame";
