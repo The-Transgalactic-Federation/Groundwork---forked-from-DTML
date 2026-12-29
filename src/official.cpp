@@ -1,6 +1,8 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // Only manage flat, official machine packages. A failed transfer must never
 // mark an incomplete folder current, or overwrite a player's manual install.
 #include "official.h"
+#include "known_files.h"
 #include <fstream>
 #include <map>
 #include <stdexcept>
@@ -9,6 +11,7 @@
 namespace official {
 namespace fs = std::filesystem;
 namespace {
+// written into the folders it makes and read back: stays as veilednet's loader writes it
 constexpr char signature[] = "made by the Dirt Town Mod Loader from ";
 std::string read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -40,7 +43,7 @@ Listing inventory(const fs::path& dir, bool source, mods::LogFn log = nullptr) {
         }
         if (!f.is_regular_file() || (GetFileAttributesW(f.path().c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
             throw std::runtime_error("expected plain files in machine folder");
-        files[name] = mods::Sha256File(f.path());
+        files[name] = known::Sha256(f.path());
         if (files[name].empty()) throw std::runtime_error("could not hash machine file");
     }
     if (!files.count(L"mod.toml")) throw std::runtime_error("missing mod.toml");

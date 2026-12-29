@@ -1,3 +1,4 @@
+; Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 LIBRARY version
 EXPORTS
     GetFileVersionInfoA=proxy_GetFileVersionInfoA
@@ -21,3 +22,5 @@ EXPORTS
     ModLoaderVersion
     ModLoaderMachineDisplay
     ModLoaderApi
+    ModLoaderKeysAsleep
+    DtPlace1

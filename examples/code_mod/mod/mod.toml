@@ -1,4 +1,5 @@
-# Hello: the smallest useful code mod for the Dirt Town Mod Loader.
+# Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
+# Hello: the smallest useful code mod for Groundwork.
 # Installed as mods\hello\ with hello.dll next to this file.
 name = "Hello"
 version = "1.0"

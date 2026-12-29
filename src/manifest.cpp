@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // Loader manifests, packed-file lookup and composition of data edits.
 #include "kit.h"
 #include "inflate.h"
@@ -54,7 +55,7 @@ using TTable = std::map<std::string, TVal>;
 struct TDoc { TTable root; std::map<std::string, std::vector<TTable>> arrays; std::string err; };
 
 struct TomlParser {
-    const std::string& t; size_t p = 0; std::string err;
+    const std::string& t; size_t p = 0; int deep = 0; std::string err;
     explicit TomlParser(const std::string& s) : t(s) {}
     bool End() const { return p >= t.size(); }
     char C(size_t o = 0) const { return p + o < t.size() ? t[p + o] : '\0'; }
@@ -146,6 +147,8 @@ struct TomlParser {
         char c = C();
         if (c == '"' || c == '\'') { v.k = TVal::Str; return String(v.s); }
         if (c == '[') {
+            if (deep >= 64) { Fail("arrays nested too deep"); return false; } // a damaged file must not use up the stack
+            struct Level { int& d; explicit Level(int& x) : d(x) { d++; } ~Level() { d--; } } level(deep);
             p++; v.k = TVal::Arr;
             for (;;) {
                 WsNl();
@@ -293,6 +296,36 @@ struct Edit {
 };
 std::map<fs::path, TDoc> manifests;
 
+// What the [[site_edit]] row `t` needs and does not have; empty: all is there. `bad`: a key of the wrong kind.
+std::string Missing(const std::map<std::string, TVal>& t, const std::vector<fs::path>& dirs, bool (*holds)(const char*),
+                    bool plugins, bool& bad) {
+    std::string missing;
+    if (auto v = t.find("needs_mod"); v != t.end()) {
+        if (v->second.k != TVal::Str) { bad = true; return missing; }
+        // With needs_places the mod is wanted for what its DLL does: a folder without one (quarantined, taken out) is not the mod.
+        const bool code = t.count("needs_places") != 0;
+        bool there = false;
+        std::error_code ec;
+        for (auto& d : dirs) {
+            if (Lower(U8(d.filename())) != Lower(v->second.s)) continue;
+            bool dll = false;                               // one that the loader would load (CollectPlugins, loader.cpp)
+            for (auto& f : fs::directory_iterator(d, ec))
+                if (f.is_regular_file(ec) && Lower(U8(f.path().extension())) == ".dll" && Lower(U8(f.path().filename())) != "version.dll")
+                    dll = true;
+            there = dll ? plugins : !code;
+        }
+        if (!there) missing = "mod " + v->second.s;
+    }
+    if (auto v = t.find("needs_places"); v != t.end()) {
+        if (v->second.k != TVal::Arr) { bad = true; return missing; }
+        for (auto& n : v->second.a) {
+            if (n.k != TVal::Str) { bad = true; return missing; }
+            if (missing.empty() && !(holds && holds(n.s.c_str()))) missing = "place " + n.s;
+        }
+    }
+    return missing;
+}
+
 std::map<std::string, SpawnerReplacement> g_spawnerReplacements;
 std::vector<SpawnerTrailer> g_spawnerTrailers;
 
@@ -312,6 +345,8 @@ bool Skipped(const std::string& rel, bool topLevel) {   // files of a kit mod th
 std::string Inspect(const fs::path& dir, Manifest& manifest) {
     auto& doc = manifests[dir];
     std::string text;
+    std::error_code tooBig;
+    if (auto n = fs::file_size(dir / "mod.toml", tooBig); !tooBig && n > (64u << 20)) return "mod.toml is bigger than 64 MB";
     if (!ReadAll(dir / "mod.toml", text)) return "cannot read mod.toml";
     if (!ParseToml(std::move(text), doc)) return "invalid mod.toml " + doc.err;
     if (auto v = Get(doc.root, "enabled"); v && (v->k != TVal::Bool || !v->b)) return "disabled or invalid enabled setting";
@@ -345,7 +380,7 @@ const SpawnerReplacement* FindSpawnerReplacement(const char* id) {
     return found == g_spawnerReplacements.end() ? nullptr : &found->second;
 }
 
-void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, LogFn Log) {
+void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, LogFn Log, bool (*holds)(const char*), bool plugins) {
     std::error_code ec;
     fs::path cache = game / "mods" / ".cache";
     const auto& dirs = mods::Dirs();
@@ -415,7 +450,9 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
                 }
                 if ((Has(t, "find") && Get(t, "find")->k != TVal::Str) ||
                     (Has(t, "replace") && (Get(t, "replace")->k != TVal::Str || !Has(t, "find"))) ||
-                    (Has(t, "append") && Get(t, "append")->k != TVal::Str)) {
+                    (Has(t, "append") && Get(t, "append")->k != TVal::Str) ||
+                    (Has(t, "else_find") && Get(t, "else_find")->k != TVal::Str) ||
+                    (Has(t, "else_replace") && (Get(t, "else_replace")->k != TVal::Str || !Has(t, "else_find")))) {
                     Log("mod %s: invalid site_edit for %s, skipped", name.c_str(), e.file.c_str());
                     continue;
                 }
@@ -424,6 +461,21 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
                 if (Has(t, "append")) { e.hasApp = true; e.app = GetS(t, "append"); }
                 if (mods::GameHasMods() && e.hasFind && e.hasRep)
                     e.spawnerDisplay = GetS(t, "spawner_display");
+                bool bad = false;
+                const std::string missing = Missing(t, dirs, holds, plugins, bad);
+                if (bad) {
+                    Log("mod %s: invalid site_edit for %s, skipped", name.c_str(), e.file.c_str());
+                    continue;
+                }
+                if (!missing.empty()) {
+                    const bool other = Has(t, "else_find");
+                    Log("mod %s: the edit on %s needs %s, which is not there: %s", name.c_str(), e.file.c_str(), missing.c_str(),
+                        other ? "its other form is used" : "left out");
+                    if (!other) continue;
+                    e.hasFind = true; e.find = GetS(t, "else_find");
+                    e.hasRep = Has(t, "else_replace"); e.rep = GetS(t, "else_replace");
+                    e.hasApp = false; e.spawnerDisplay.clear();
+                }
                 edits.push_back(e); ne++;
             }
         // machines from [[catalog]] rows and [[byte_patch]] rows were for game 9b728dc85f75 only (loader 2.x): the

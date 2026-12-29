@@ -1,8 +1,12 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // Vehicle placement shared by the optional spawner and extended Luau.
 #include "mod_config.h"
 #include "site_field.h"
 #include "kit_bring.h"
+#include "numbers.h"
+#include "mod_dirs.h"
 #include "ml_api.h"
+#include "groundwork.h"
 #include "net.h"
 #include <windows.h>
 #include <algorithm>
@@ -27,14 +31,13 @@ using FootFn = bool (*)(uintptr_t site, uint64_t n, uint64_t zero, void* out);
 using RingFn = bool (*)(uintptr_t site, void* foot, float x, float z, float yaw, float off, float r0, float rmax, float* ox, float* oz, int check);
 using PutFn = bool (*)(uintptr_t site, uint64_t n, uint64_t player, const float* xzYaw, int record);
 using SpawnFn = void* (*)(void* result, uintptr_t site, void* request);
-using CentreFn = double* (*)(double* out, uintptr_t m);
 using RotFn = float* (*)(float* out, uintptr_t m);
 using FreeFn = void (*)(void* p, uint64_t size);
-FootFn Foot; RingFn Ring; PutFn Put; SpawnFn Spawn; CentreFn Centre; RotFn Rot; FreeFn Free;
+FootFn Foot; RingFn Ring; PutFn Put; SpawnFn Spawn; RotFn Rot; FreeFn Free;
 
 // the forward station nearest a place, and a free spot beside it (see RestationBody)
 using StationFn = uintptr_t (*)(uintptr_t site, const double* pos, uintptr_t exclude);
-using BesideFn = bool (*)(uintptr_t site, uintptr_t station, void* foot, float* x, float* z, float* yaw, int checkSpot);
+using BesideFn = bool (*)(uintptr_t site, uintptr_t station, void* foot, float* x, float* z, float* yaw, int check);   // check: read since d92831bb5c11, older ones leave it
 StationFn Station = nullptr; BesideFn Beside = nullptr;
 constexpr float kPi = 3.14159265f;
 
@@ -44,302 +47,37 @@ struct GStr { const char* p; uint64_t n; };
 // ---- where a game build keeps what this uses: the site's fields, the machine's heading, the routines (with the bytes
 // each must start with). The comments in this file give the 9b728dc85f75 numbers; d688fe6ae923 (the game's own mods)
 // was mapped with port_tools fnpair/offpair and checked by hand.
+// The numbers of this build of the game, filled from its list (FromList below); 0: the list has no such number, and what
+// needs it is off.
 struct Build {
-    const char* id;
     uint32_t mach, seat, player, walkers, tick, order, avatars, control, reach, owned, state, owner, heading;
-    uint32_t foot, ring, put, spawn, centre, rot, free, station, beside, pickA, pickB, footmode, placeat, ground;
-    uint32_t findmine, sendcheck, sendback, own, setfind, unlink, strdtor, room, ownSetAt, ownCountAt;
-    uint32_t isMach, mineOk, notOther, rowof;             // the "why" test verb (0: not on this build)
-    uint32_t gameOrder, catalog, catStockAt;              // the station's order and its catalog (0: the kit's F6 menu)
-    const char *hFoot, *hRing, *hPut, *hSpawn, *hCentre, *hRot, *hFree, *hStation, *hBeside, *hFootMode, *hPlaceAt, *hGround;
-    const char *hFindMine, *hSendCheck, *hSendBack, *hOwn, *hSetFind, *hUnlink, *hStrDtor, *hRoom, *hOwnSet, *hOwnCount;
-    const char *hOrder, *hCatalog, *hCatStock;
-    bool counted = false;                                 // the site's lists: pointer and count (else pointer and end)
-};
-const Build kD688 = { "d688fe6ae923",
-    0x15290, 0x1567C, 0x15734, 0x151C0, 0x16EBC, 0x11770, 0x12498, 0x15680, 0x1373C, 0x11788, 0x159D0, 0x159E8, 0xEF0,
-    0xC0C880, 0xC0E0D0, 0xC1E930, 0xF72420, 0x19D4260, 0x19D4380, 0x1B16DE0, 0xC0E340, 0xC0E860, 0xC1CC02, 0xC1CC37,
-    0xBD9200, 0xE2F130, 0xBDC6B0,
-    0xC158B0, 0xF64520, 0xF838F0, 0xC11CB0, 0x11F0C40, 0x1B08AF0, 0x1ACEA50, 0, 0, 0,
-    0, 0xC138C0, 0xC09220, 0xC108F0,
-    0xC73B10, 0x448060, 0x44815C,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
-    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
-    "5756534881ecb0000000", "4883ec384989ca83b98056010002", "4157415641554154555756534881ec68", "c5d857e4448b81982b0000",
-    "4157415641554154555756534883ec68", "534883ec30488b8198520100", "555756534883ec484889d7",
-    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
-    "488b014883c1104839c8", nullptr, nullptr, nullptr,
-    "555756534883ec684889cb4889d680b970170100", "4157415641554154555756534883ec580fb605", "41b8" };
-// game 0.2.0 (6567e33bb70c, staging 2026-12-08): the site's fields moved +0x60..+0x640 from d688, the send-back
-// was rewritten (same arguments and answers)
-const Build k6567 = { "6567e33bb70c",
-    0x158A0, 0x15C8C, 0x15D54, 0x157D0, 0x174FC, 0x117D0, 0x12888, 0x15C90, 0x13A30, 0x117E8, 0x15FF0, 0x16008, 0xEF0,
-    0xC29140, 0xC2A990, 0xC3C690, 0xF92DF0, 0x1A00AE0, 0x1A00C00, 0x1B444E0, 0xC2AC00, 0xC2B120, 0xC39972, 0xC399A7,
-    0xBF4E80, 0xE85FB0, 0xBF87D0,
-    0xC32170, 0xF8E400, 0xFA4330, 0xC2E570, 0x12150B0, 0x1B363B0, 0x1AFC710, 0, 0, 0,
-    0, 0xC30180, 0xC25B00, 0xC2D1B0,
-    0xC91300, 0x459CE0, 0x459DDC,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
-    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
-    "5756534881ecb0000000", "4883ec384989ca83b9905c010002", "4157415641554154555756534881ec78020000", "c5d857e4448b81582c0000",
-    "4157415641554154555756534881ec88000000", "534883ec30488b81a8580100", "5756534883ec40c5f8117424304889d7",
-    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
-    "488b014883c1104839c8", nullptr, nullptr, nullptr,
-    "555756534883ec684889cb4889d680b9d0170100", "4157415641554154555756534883ec580fb605", "41b8" };
-// game 0.2.0 (48a77946f76f, staging 2026-12-09): the site's fields moved -0x150..-0x220 from 6567, machine fields
-// +0x200 (heading 0xEF0 -> 0x10F0); mapped with port_tools (fnpair/offpair), checked by chk_6567.py
-const Build k48a7 = { "48a77946f76f",
-    0x15750, 0x15B3C, 0x15BF4, 0x15680, 0x17384, 0x115B0, 0x12630, 0x15B40, 0x138E0, 0x115C8, 0x15E90, 0x15EA8, 0x10F0,
-    0xC4BD40, 0xC4D590, 0xC5E170, 0xFB1180, 0x1A0EEC0, 0x1A0EFE0, 0x1B55120, 0xC4D800, 0xC4DD20, 0xC5C432, 0xC5C467,
-    0xC17D40, 0xEA3810, 0xC1B690,
-    0xC54D70, 0xFAC3A0, 0xFC1F70, 0xC51170, 0x122A170, 0x1B46EF0, 0x1B0CC70, 0, 0, 0,
-    0, 0xC52D80, 0xC489A0, 0xC4FDB0,
-    0xCB2DC0, 0x48BB10, 0x48BC0C,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
-    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
-    "5756534881ecb0000000", "4883ec384989ca83b9405b010002", "4157415641554154555756534881ec68020000", "c5d857e4448b81382c0000",
-    "4157415641554154555756534883ec68c5f811", "534883ec30488b8158570100", "5756534883ec40c5f8117424304889d7",
-    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
-    "488b014883c1104839c8", nullptr, nullptr, nullptr,
-    "555756534883ec684889cb4889d680b9b0150100", "4157415641554154555756534883ec580fb605", "41b8" };
-// game 0.2.0 (5c25db8fe242, staging 2026-12-10): site fields +0x20 from 48a7, machine fields the same; mapped with
-// port_tools (fnpair/offpair/port_5c25.py), checked by chk_6567.py
-const Build k5c25 = { "5c25db8fe242",
-    0x15770, 0x15B5C, 0x15C14, 0x156A0, 0x173A4, 0x115D0, 0x12650, 0x15B60, 0x13900, 0x115E8, 0x15EB0, 0x15EC8, 0x10F0,
-    0xC86040, 0xC87890, 0xC99690, 0xFEB980, 0x1A4E500, 0x1A4E620, 0x1B95CE0, 0xC87B00, 0xC88020, 0xC96972, 0xC969A7,
-    0xC51E00, 0xEDE190, 0xC55750,
-    0xC8F0B0, 0xFE6BA0, 0xFFC6F0, 0xC8B470, 0x126C530, 0x1B86D70, 0x1B4CA70, 0, 0, 0,
-    0, 0xC8D080, 0xC82B60, 0xC8A0B0,
-    0xCED7D0, 0x4C2D50, 0x4C2E4C,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
-    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
-    "5756534881ecb0000000", "4883ec384989ca83b9605b010002", "4157415641554154555756534881ec68020000", "c5d857e4448b81582c0000",
-    "4157415641554154555756534881ec88000000", "534883ec30488b8178570100", "5756534883ec40c5f8117424304889d7",
-    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
-    "488b014883c1104839c8", nullptr, nullptr, nullptr,
-    "555756534883ec684889cb4889d680b9d0150100", "4157415641554154555756534883ec580fb605", "41b8" };
-const Build k4b79 = { "4b79ec0bbdee",
-    0x15790, 0x15B7C, 0x15C34, 0x156C0, 0x173C4, 0x115F0, 0x12670, 0x15B80, 0x13920, 0x11608, 0x15ED0, 0x15EE8, 0x1110,
-    0xC91900, 0xC93150, 0xCA4F50, 0xFF8D00, 0x1A5F040, 0x1A5F160, 0x1BA5AE0, 0xC933C0, 0xC938E0, 0xCA2232, 0xCA2267,
-    0xC5E0A0, 0xEEB450, 0xC619F0,
-    0xC9A970, 0xFF3F20, 0x1009A70, 0xC96D30, 0x127AE30, 0x1B98730, 0x1B5E430, 0, 0, 0,
-    0, 0xC98940, 0xC8E440, 0xC95970,
-    0xCF90D0, 0x4D1850, 0x4D194C,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
-    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
-    "5756534881ecb0000000", "4883ec384989ca83b9805b010002", "4157415641554154555756534881ec68020000", "c5d857e4448b81582c0000",
-    "4157415641554154555756534881ec88000000", "534883ec30488b8198570100", "5756534883ec40c5f8117424304889d7",
-    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
-    "488b014883c1104839c8", nullptr, nullptr, nullptr,
-    "555756534883ec684889cb4889d680b9f0150100", "4157415641554154555756534883ec580fb605", "41b8" };
-// Staging2 0.2.0, Steam build 27345207.
-const Build k3c34 = { "3c3449b46d64",
-    0x15110, 0x154EC, 0x155B4, 0x15040, 0x16D44, 0x10F70, 0x11FF0, 0x154F0, 0x132A0, 0x10F88, 0x15850, 0x15868, 0x1110,
-    0xCED6C0, 0xCEEF10, 0xD00050, 0x1055A40, 0x1AC7640, 0x1AC7760, 0x1C0DBE0, 0xCEF180, 0xCEF6A0, 0xCFD332, 0xCFD367,
-    0xCB9FA0, 0xF473B0, 0xCBD8F0,
-    0xCF6770, 0x1050C60, 0x1066A70, 0xCF2B30, 0x12E1D30, 0x1C00330, 0x1BC6FB0, 0, 0, 0,
-    0, 0xCF4740, 0xCEA580, 0xCF1770,
-    0xD54FD0, 0x50BD60, 0x50BEE1,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
-    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
-    "5756534881ecb0000000", "4883ec384989ca83b9f054010002", "4157415641554154555756534881ec68020000", "c5d857e4448b81582c0000",
-    "4157415641554154555756534881ec88000000", "534883ec30488b8118510100", "5756534883ec40c5f8117424304889d7",
-    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
-    "488b014883c1104839c8", nullptr, nullptr, nullptr,
-    "555756534883ec684889cb4889d680b9700f0100", "4157415641554154555756534881ec58010000", "41b8" };
-// Public 0.2.0, Steam build 27366926.
-const Build k25c7 = { "25c710534b58",
-    0x15110, 0x154EC, 0x155B4, 0x15040, 0x16D44, 0x10F70, 0x11FF0, 0x154F0, 0x132A0, 0x10F88, 0x15850, 0x15868, 0x1110,
-    0xCED700, 0xCEEF50, 0xD00090, 0x1055A80, 0x1AC8200, 0x1AC8320, 0x1C0E7A0, 0xCEF1C0, 0xCEF6E0, 0xCFD372, 0xCFD3A7,
-    0xCB9FE0, 0xF473F0, 0xCBD930,
-    0xCF67B0, 0x1050CA0, 0x1066AB0, 0xCF2B70, 0x12E28B0, 0x1C00EF0, 0x1BC7B70, 0, 0, 0,
-    0, 0xCF4780, 0xCEA5C0, 0xCF17B0,
-    0xD55010, 0x50BD60, 0x50BEE1,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000", "555756534881ece8000000",
-    "4157415641554154555756534881ec28", "56534883ec58", "4883ec78", "e9dbffffff", "4154555756534883ec10",
-    "5756534881ecb0000000", "4883ec384989ca83b9f054010002", "4157415641554154555756534881ec68020000", "c5d857e4448b81582c0000",
-    "4157415641554154555756534881ec88000000", "534883ec30488b8118510100", "5756534883ec40c5f8117424304889d7",
-    "4157415641554154555756534881ec48010000", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb",
-    "488b014883c1104839c8", nullptr, nullptr, nullptr,
-    "555756534883ec684889cb4889d680b9700f0100", "4157415641554154555756534881ec58010000", "41b8" };
-// Staging3 27397682. Send back via the row-name wrapper.
-const Build k2d4d = { "2d4db417ddf2",
-    0x15240, 0x1563C, 0x156F4, 0x15170, 0x16F84, 0x11038, 0x12120, 0x15640, 0x133D0, 0x11050, 0x15990, 0x159A8, 0x1130,
-    0xD57E20, 0xD59670, 0xD68F70, 0x10DBC60, 0x1B76D40, 0x1B76E60, 0x1CC2AA0, 0xD598E0, 0xD59E00, 0xD67265, 0xD6729A,
-    0xD23700, 0xFBF660, 0xD27050,
-    0xD626E0, 0x10C7B60, 0x10ED7E0, 0xD5E710, 0x13709A0, 0x1CB36F0, 0x1C7A830, 0, 0, 0,
-    0, 0xD60DE0, 0xD53C40, 0xD5BFF0,
-    0xD7D1E0, 0x543AB0, 0x543C2D,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec28", "56534883ec58c5f811742440488b0248", "4883ec78c5f811742450c5f8117c2460", "e9dbffffff9090909090909090909090", "4154555756534883ec10c5f811342448",
-    "5756534881ecb0000000c5f811b42480", "4883ec384989ca83b940560100027410", "4157415641554154555756534881ec68", "c5e057db448b81802c0000c5fa10a17c",
-    "4157415641554154555756534883ec68", "534883ec30488b814852010089d3488b", "534883ec304c89c34989d08b91f45601",
-    "4157415641554154555756534881ec48", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ecb8", "4157415641554154555756534881ec58", "41b8" };
-// Staging3 27427751. Mapped from 2d4db417ddf2: the site's fields moved +0x120..+0x1B0, same routines.
-const Build kA6b0 = { "a6b08be93651",
-    0x153F0, 0x157EC, 0x158B4, 0x15320, 0x17144, 0x11158, 0x12290, 0x157F0, 0x13580, 0x11170, 0x15B50, 0x15B68, 0x1130,
-    0xD676A0, 0xD68EF0, 0xD785F0, 0x10F0660, 0x1B99D80, 0x1B99EA0, 0x1CE59A0, 0xD69160, 0xD696A0, 0xD768F5, 0xD7692A,
-    0xD332C0, 0xFD33E0, 0xD36C10,
-    0xD71D60, 0x10DC580, 0x1102420, 0xD6DF90, 0x138A480, 0x1CD65B0, 0x1C9D6F0, 0, 0, 0,
-    0, 0xD70460, 0xD63980, 0xD6B870,
-    0xD8CA20, 0x5509F0, 0x550B72,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec28", "56534883ec58c5f811742440488b0248", "4883ec78c5f811742450c5f8117c2460", "e9dbffffff9090909090909090909090", "4154555756534883ec10c5f811342448",
-    "5756534881ecb0000000c5f811b42480", "4883ec384989ca83b9f0570100027410", "4157415641554154555756534881ec68", "c5e057db448b81802c0000c5fa10a17c",
-    "4157415641554154555756534883ec68", "534883ec30488b81f853010089d3488b", "534883ec304c89c34989d08b91b45801",
-    "4157415641554154555756534881ec48", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ecb8", "4157415641554154555756534881ec58", "41b8" };
-// Staging3 27489676. Mapped from a6b08be93651: the site's fields moved +0x40..+0xB0, a machine's +0x40, same routines.
-const Build kB6b1 = { "6b14b4017d86",
-    0x154A0, 0x1589C, 0x15954, 0x153D0, 0x171E4, 0x11198, 0x122F0, 0x158A0, 0x13620, 0x111B0, 0x15BF0, 0x15C08, 0x1170,
-    0xD730A0, 0xD748F0, 0xD841F0, 0x1102C60, 0x1BB09C0, 0x1BB0AE0, 0x1CFCDE0, 0xD74B60, 0xD750A0, 0xD824F5, 0xD8252A,
-    0xD3EF40, 0xFE4920, 0xD42890,
-    0xD7C620, 0x10EE500, 0x1114AA0, 0xD79990, 0x13A00C0, 0x1CED6B0, 0x1CB47F0, 0, 0, 0,
-    0, 0xD7C060, 0xD6E180, 0xD77270,
-    0xD9CEE0, 0x55AE70, 0x55AFF2,
-    "4157415641554154555756534881ec38", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec28", "56534883ec58c5f811742440488b0248", "4883ec78c5f811742450c5f8117c2460", "e9dbffffff9090909090909090909090", "4154555756534883ec10c5f811342448",
-    "5756534881ecb0000000c5f811b42480", "4883ec384989ca83b9a0580100027410", "4157415641554154555756534881ec68", "c5e057db448b81a82c0000c5fa10a19c",
-    "4157415641554154555756534883ec68", "534883ec30488b81a854010089d3488b", "534883ec304c89c34989d08b91545901",
-    "4157415641554154555756534881ec48", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ecb8", "4157415641554154555756534881ec58", "41b8" };
-// Public and staging3 27535554: the site's fields +0x2C0, its lists a pointer and a count, several of a kind allowed.
-const Build k8bc7 = { "8bc760ee0dcf",
-    0x15760, 0x15B5C, 0x15C14, 0x15690, 0x174BC, 0x11458, 0x125B0, 0x15B60, 0x138E0, 0x11470, 0x15EB0, 0x15EC8, 0x1190,
-    0xD4E440, 0xD4FBF0, 0xD5E420, 0x10AF850, 0x1BE01D0, 0x1BE02F0, 0x1CFA990, 0xD4FE60, 0xD503B0, 0xD5C8FF, 0xD5C934,
-    0xD14640, 0xFA56B0, 0xD19D00,
-    0xD57500, 0x109D710, 0x10BF8E0, 0xD54D70, 0xD01150, 0x1CECF50, 0x1CB3910, 0, 0, 0,
-    0, 0xD56C80, 0xD4A650, 0xD521B0,
-    0xD7A820, 0x5837E0, 0x583975,
-    "4157415641554154555756534881ec58", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec38", "56534883ec58c5f811742440488b0248", "4883ec78c5f811742450c5f8117c2460", "e9dbffffff9090909090909090909090", "4155415455575653488b81781c01004c",
-    "5756534881ecb0000000c5f811b42480", "4883ec384989ca83b9605b0100027410", "4157415641554154555756534881ec68", "c5e057db448b81202c0000c5fa10a124",
-    "4157415641554154555756534883ec68", "534883ec3089d34589c14c3b89685701", "534883ec304c89c34989d08b91145c01",
-    "4157415641554154555756534881ec38", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ecb8", "4157415641554154555756534881ec68", "41b840040000", true };
-// Staging4 27601761. Counted site lists, with the pending order flag at +0xFB98.
-const Build kC0b4 = { "c0b48cb517ec",
-    0x135B0, 0x139AC, 0x13A74, 0x134E0, 0x14E44, 0xFB98, 0x10D10, 0x139B0, 0x11740, 0xFBB0, 0x13D10, 0x13D28, 0x1190,
-    0xCE3250, 0xCE49F0, 0xCFA780, 0x1036410, 0x1B53830, 0x1B53DD0, 0x1C73DB0, 0xCE4C60, 0xCE51B0, 0xCF8C32, 0xCF8C67,
-    0xCA5580, 0xF283B0, 0xCAAEF0,
-    0xCEFCC0, 0x1024E70, 0x1046940, 0xCEBFF0, 0xC91D60, 0x1C63590, 0x1C2AE50, 0, 0, 0,
-    0, 0xCEF920, 0xCDED90, 0xCE7010,
-    0xD0E770, 0x58B7B0, 0x58B945,
-    "4157415641554154555756534881ec68", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec38", "56534881ece8000000c5f811742440c5", "4881eca8000000c5f8113424c5f8117c", "e9dbffffff9090909090909090909090", "4155415455575653488b81f80301004c",
-    "5756534881ecb0000000c5f811b42480", "4883ec384989ca83b9b0390100027410", "4157415641554154555756534881ec88", "c5d857e4448b8140240000c5fa109944",
-    "4157415641554154555756534883ec78", "534883ec3089d34589c14c3b89b83501", "534883ec304c89c34989d08b91743a01",
-    "4157415641554154555756534881ec58", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ecc8", "4157415641554154555756534881ec68", "41b840040000", true };
-// Staging4 27634278. The station's order and the account (with the owned rows) are objects of their own now.
-const Build k778e = { "778e4f870e24",
-    0x11870, 0x11A84, 0x11B34, 0x117A0, 0x12C04, site_field::Via(0xE050, 0x50), 0xEFD0, 0x11A88, 0xFA04, site_field::Via(0xE058, 0),
-    0x11DD0, 0x11DE8, 0x1190,
-    0xCCBA70, 0xCCD210, 0xCD8020, 0x103BBB0, 0x1B770F0, 0x1B77690, 0x1C97470, 0xCCD480, 0xCCD9D0, 0xCD64D2, 0xCD6507,
-    0xCA1DD0, 0xEF3DF0, 0xCA5D30,
-    0xCD1E00, 0xDD6A80, 0xDDAEC0, 0xD603B0, 0xF937D0, 0x1C86F10, 0x1C4E810, 0, 0, 0,
-    0, 0xCD1AB0, 0xCC9230, 0xCCE5F0,
-    0xF92AF0, 0x591CF0, 0x591E85,
-    "4157415641554154555756534881ec68", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec38", "56534881ece8000000c5f811742440c5", "4881eca8000000c5f8113424c5f8117c", "e9dbffffff9090909090909090909090", "4155415455575653488b81c0e600004c",
-    "5756534881ecb0000000c5f811b42480", "4883ec384989ca83b9881a0100027410", "4157415641554154555756534881ec88", "c5d857e4448b81a8110000c5fa1099f4",
-    "4157415641554154555756534883ec78", "4157415641554154555756534883ec58", "534883ec304c89c34989d08b91341b01",
-    "4157415641554154555756534881ec28", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ec88", "4157415641554154555756534881ec68", "41b840040000", true };
-// Staging5 27678834. Mapped from c0b48cb517ec and checked against 778e4f870e24. The order and the account are objects of
-// their own as on 778e4f870e24 (pointers at site+0xDFD0 and +0xDFD8, the 778e ones minus 0x80).
-const Build kB9b1 = { "b9b1e6c63227",
-    0x117F0, 0x11A04, 0x11AB4, 0x11720, 0x1299C, site_field::Via(0xDFD0, 0x50), 0xEF50, 0x11A08, 0xF984, site_field::Via(0xDFD8, 0x0), 0x11D50, 0x11D68, 0x1190,
-    0xCD4010, 0xCD57B0, 0xCE05C0, 0x1038DF0, 0x1B60930, 0x1B60ED0, 0x1C80310, 0xCD5A20, 0xCD5F70, 0xCDEA72, 0xCDEAA7,
-    0xCAA5B0, 0xEE83D0, 0xCAE540,
-    0xCDA3A0, 0xDDC440, 0xDE0880, 0xD66130, 0xF90090, 0x1C700D0, 0x1C386F0, 0, 0, 0,
-    0, 0xCDA050, 0xCD17D0, 0xCD6B90,
-    0xF8F3B0, 0x59D8B0, 0x59DA45,
-    "4157415641554154555756534881ec68", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec28", "56534881ece8000000c5f811742440c5", "4881eca8000000c5f8113424c5f8117c", "e9dbffffff9090909090909090909090", "4155415455575653488b8140e600004c",
-    "5756534881ecb0000000c5f811b42480", "4883ec384989ca83b9081a0100027410", "4157415641554154555756534881ec88", "c5d857e4448b81a8100000c5fa109904",
-    "4157415641554154555756534883ec78", "4157415641554154555756534883ec58", "534883ec304c89c34989d08b91b41a01",
-    "4157415641554154555756534881ec28", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ec88", "4157415641554154555756534881ec68", "41b840040000", true };
-// Staging5 27700264. Order and account now live at site+0xE010 and +0xE018.
-const Build kD928 = { "d92831bb5c11",
-    0x11820, 0x11A4C, 0x11B14, 0x11750, 0x129E4, site_field::Via(0xE010, 0x50), 0xEF80, 0x11A50, 0xF9B4, site_field::Via(0xE018, 0x0), 0x11DB0, 0x11DC8, 0x1190,
-    0xC65D40, 0xC674D0, 0xC73B60, 0xF84AA0, 0x1A317F0, 0x1A31D90, 0x1B24C80, 0xC676B0, 0xC67BE0, 0xC70B4F, 0xC70B8C,
-    0xC33D50, 0xE4B690, 0xC39920,
-    0xC6C5E0, 0xD61640, 0xD658A0, 0xCF1CB0, 0xEEB2A0, 0x1B1B4E0, 0x1AF13B0, 0, 0, 0,
-    0, 0xC6BD90, 0xC633E0, 0xC68850,
-    0xEEA330, 0x5B0B30, 0x5B0C16,
-    "4157415641554154555756534881ec68", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
-    "4157415641554154555756534881ec48", "56534881ece8000000c5f811742440c5", "4881ecb8000000c5f811742410c5f811", "e9dbffffff9090909090909090909090", "4154555756534889542438488b8168e6",
-    "5756534881ecd0000000c5f811b42490", "415741565756534883ec2083b9501a01", "4157415641554154555756534881ec88", "c5d857e4448b81f8100000c5fa109964",
-    "4157415641554154555756534883ec78", "4157415641554154555756534883ec58", "534883ec304c89c34989d08b91141b01",
-    "4157415641554154555756534881ec08", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
-    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
-    "4157415641554154555756534881ec88", "4157415641554154555756534881ec68", "41b840040000", true };
-// both staging4 builds: a machine's row is the terminated text itself, the unlock takes a view (length first)
-// and puts the row in the set itself
-bool Staging4(const Build* b) { return b == &kC0b4 || b == &k778e || b == &kB9b1 || b == &kD928; }
-const Build* const kLightBuilds[] = { &kD688, &k6567, &k48a7, &k5c25, &k4b79, &k3c34, &k25c7, &k2d4d, &kA6b0, &kB6b1, &k8bc7, &kC0b4, &k778e, &kB9b1, &kD928 };
-// Since staging3: the online flag, the game's string allocator, the stock unlock's insert of
-// an owned row (its call site and the routine).
-struct Staging3 { const Build* b; uint32_t online, alloc, ownSite; const char* hOwnSite; uint32_t insert; };
-const Staging3 kStaging3[] = {
-    { &k2d4d, 0x15E98, 0x1CC2B00, 0xD5E81A, "498d8d50100100e8eacbfbff", 0xD1B410 },
-    { &kA6b0, 0x16058, 0x1CE5A00, 0xD6E09A, "498d8d70110100e8aacefbff", 0xD2AF50 },
-    { &kB6b1, 0x160F8, 0x1CFCE40, 0xD79A9A, "498d8db0110100e8aacffbff", 0xD36A50 },
-    { &k8bc7, 0x163B8, 0x1CFA9F0, 0xD54E7A, "498d8d70140100e80a1bfbff", 0xD06990 },
-    { &kC0b4, 0x14170, 0x1C73E10, 0, nullptr, 0 }, // unlock inlines insertion on staging4
-    { &k778e, 0x121E0, 0x1C974D0, 0, nullptr, 0 },
-    { &kB9b1, 0x12160, 0x1C80370, 0, nullptr, 0 },
-    { &kD928, 0x121C0, 0x1B24CE0, 0, nullptr, 0 },
-};
-// Since 27535554 several of a kind may be out: at most 20 vehicles and trailers, each delivery paid. These are the
-// routines behind the game's own delivery beside the player (0x10BAC40), used from a seat in the same order.
-struct Several {
-    const Build* b;
-    uint32_t refuse; const char* hRefuse;                 // (site, player, row) -> why not, or null
-    uint32_t count; const char* hCount;                   // (site) -> its vehicles and trailers
-    uint32_t fee; const char* hFee;                       // (site, row) -> what the next delivery costs
-    uint32_t charge; const char* hCharge;                 // (site, fee, row) takes it from the account
-    uint32_t make; const char* hMake;                     // (site, row) -> the new machine's number, < 0 refused
-    uint32_t give; const char* hGive;                     // (site, machine, player) makes it the player's
-    uint32_t sendOne; const char* hSendOne;               // (site, machine, why) -> as the send-back by row
+    uint32_t foot, ring, put, spawn, rot, free, station, beside, pickA, pickB, footmode, placeat, ground;
+    uint32_t findmine, sendcheck, sendback, own, setfind, unlink, strdtor;
+    uint32_t mineOk, notOther, rowof, gens;               // the "why" test verb
+    uint32_t footList;                                    // where the footprint record keeps its list
+    uint32_t gameOrder, catalog, catStockAt;              // the station's order and its catalog
+    // the online flag, the game's string allocator and how the stock unlock puts an owned row in: a call of `insert`
+    // (at ownSite), or, where the game does that inline, its two steps `locate` and `nodeInsert`
+    uint32_t online, alloc, ownSite, insert, locate, nodeInsert;
+    // several of a kind may be out, up to the game's limit, each delivery paid: the game's own routines behind that
+    uint32_t refuse, count, fee, charge, make, give, sendOne;
     int max;
-    const char* hRowOf;
+    bool counted;                                         // the site's lists: pointer and count (else pointer and end)
+    bool several;                                         // this game has that limit, or may have it
+    // inside the game's objects: a figure's own position, the deque of walkers (its first and its end)
+    uint32_t figure, cur, fin;
+    // where the loader writes in the request of machine.spawn and in the station's order
+    uint32_t boKind, boName, boX, boZ, boOrigin, orTool, orFlags, orMachine;
+    uint32_t rowSize, rowShown, rowKind, rowSold;         // a row of the station's catalog
 };
-const Several kSeveral[] = {
-    { &k8bc7, 0xD52AD0, "4883ec384989c9498378080f742a4c89", 0xD52640, "555756534883ec484c8b896857010048",
-      0xD5A900, "4883ec5880b94007010000750980b9ba", 0xD5A9A0, "4883ec38c5f957c0c5f92fc1c5f910d1",
-      0x10B36F0, "415641554154555756534881ec100100", 0x109EEE0, "4157415641554154555756534881ecb8",
-      0x10BF3A0, "5756534883ec404989ca4189d34c89c3", 20, "5756534883ec204c8b81685701004989" },
-    { &kC0b4, 0xCE76D0, "534883ec404889cb498378080f74294c", 0xCE7230, "555756534883ec584c8b89b835010048",
-      0xCF6EE0, "4883ec684989c980b970ee0000000f85", 0xCF6FA0, "4883ec38c5f957c0c5f92fc1c5f910d1",
-      0x103A700, "415641554154555756534881ec100100", 0x1026240, "4157415641554154555756534881ecb8",
-      0x1046550, "41565756534883ec484889cb89d64d89", 20, "5756534883ec204c8b81b83501004989" },
-    { &k778e, 0xDD7090, "534883ec404889cb498378080f74294c", 0xCCF740, "555756534883ec584c8b897818010048",
-      0xD677C0, "4883ec684989c980b920d90000000f85", 0xD67880, "4883ec38c5f957c0c5f92fc1c5f910d1",
-      0x103FEC0, "415641554154555756534881ec100100", 0x102AEF0, "4157415641554154555756534881ec88",
-      0xDDA640, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81781801004989" },
-    { &kB9b1, 0xDDCA50, "534883ec404889cb498378080f74294c", 0xCD7CE0, "555756534883ec584c8b89f817010048",
-      0xD6D540, "4883ec684989c980b9a8d80000000f85", 0xD6D600, "4883ec38c5f957c0c5f92fc1c5f910d1",
-      0x103D380, "415641554154555756534881ec100100", 0x10277F0, "4157415641554154555756534881ec88",
-      0xDE0000, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81f81701004989" },
-    { &kD928, 0xD61C20, "534883ec404889cb498378080f74294c", 0xC69A20, "555756534883ec584c8b892818010048",
-      0xCF8C70, "4883ec684989c980b9e8d80000000f85", 0xCF8D30, "4883ec38c5f957c0c5f92fc1c5f910d1",
-      0xF88C60, "41564154555756534881ec1801000048", 0xF71EF0, "4157415641554154555756534881ec88",
-      0xD65050, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81281801004989" },
-};
-const Several* SevOf(const Build* b) { for (auto& s : kSeveral) if (s.b == b) return &s; return nullptr; }
-const Staging3* S3Of(const Build* b) { for (auto& s : kStaging3) if (s.b == b) return &s; return nullptr; }
-const Build* B = &kD688;
+constexpr uint32_t kRequest = 0x200;                      // the loader's room for a request: what it writes ends inside
+constexpr uint32_t kFootRoom = 0x200;                     // and for the record that machine.footprint fills
+// Staging4 inlines the unlock's insertion, and its unlock takes a length-first view of the row's name.
+bool Staging4(const Build* b) { return !b->insert && b->locate && b->nodeInsert; }
+const Build* SevOf(const Build* b) { return b->several ? b : nullptr; }
+const Build* S3Of(const Build* b) { return b->online && b->alloc ? b : nullptr; }
+Build g_list{};
+const Build* B = &g_list;
 uint8_t* g_ib = nullptr;
 bool Is(uint32_t rva, const char* hex) {                  // the bytes at rva are hex (no rva or no hex: false)
     if (!rva || !hex || !g_ib) return false;
@@ -359,8 +97,9 @@ uint64_t Len(uintptr_t at, size_t size) {
 }
 uint64_t Count(uintptr_t s) { return Len(s + B->mach, 8); }
 uintptr_t Mach(uintptr_t s, uint64_t n) { return n < Count(s) ? At<uintptr_t>(At<uintptr_t>(s + B->mach) + n * 8) : 0; }
+uint32_t g_nameAt = 0;                                    // where a machine keeps its name (FromList)
 std::string Name(uintptr_t m) {
-    GStr g = At<GStr>(m + 8);
+    GStr g = At<GStr>(m + g_nameAt);
     return g.p && g.n < 256 ? std::string(g.p, (size_t)g.n) : std::string();
 }
 uint32_t Tick(uintptr_t s) { return At<uint32_t>(s + B->tick); }
@@ -371,26 +110,33 @@ using FootModeFn = bool (*)(uintptr_t site);
 FootModeFn FootMode = nullptr;
 bool OnFoot(uintptr_t s) {
     uintptr_t d = At<uintptr_t>(s + B->avatars);
-    if (!d || At<uintptr_t>(d + 0x10) == At<uintptr_t>(d + 0x30)) return false;
+    if (!d || At<uintptr_t>(d + B->cur) == At<uintptr_t>(d + B->fin)) return false;
     return FootMode ? FootMode(s) : At<int32_t>(s + B->control) == 2;
 }
 
-struct Footprint {                  // what 0xCA7D40 fills in
-    float e[4]; uint64_t pad; uint8_t* vb; uint8_t* ve; uint8_t* vc;
-    ~Footprint() { if (vb) Free(vb, (uint64_t)(vc - vb)); }
-    float Radius() const { return std::sqrt(std::max(e[0] * e[0], e[1] * e[1]) + std::max(e[2] * e[2], e[3] * e[3])); }
+// What machine.footprint fills in: four extents first, then (footprint.list) a list that the game allocates: its first,
+// its end and the end of its room, one pointer after the other (std::vector).
+struct Footprint {
+    alignas(16) uint8_t record[kFootRoom]{};
+    float Extent(int i) const { return At<float>((uintptr_t)record + i * sizeof(float)); }
+    ~Footprint() {
+        if (!B->footList) return;
+        uint8_t* const* list = reinterpret_cast<uint8_t* const*>(record + B->footList);
+        if (list[0]) Free(list[0], (uint64_t)(list[2] - list[0]));
+    }
+    float Radius() const {
+        return std::sqrt(std::max(Extent(0) * Extent(0), Extent(1) * Extent(1)) + std::max(Extent(2) * Extent(2), Extent(3) * Extent(3)));
+    }
 };
 bool GetFoot(uintptr_t s, uint64_t n, Footprint& f) {
     memset(&f, 0, sizeof f);
     return Mach(s, n) && Foot(s, n, 0, &f);
 }
 
-// Where a figure stands. From 27535554 on its own position is read (+0x1140): the routine used before is written for
-// machine bodies and can put a figure somewhere else.
+// Where a figure stands: its own position, three doubles (the game's routine for machine bodies can put a figure elsewhere).
 bool FigurePos(uintptr_t figure, double* c) {
-    if (SevOf(B)) { for (int i = 0; i < 3; ++i) c[i] = At<double>(figure + 0x1140 + 8 * i); return true; }
-    if (!Centre) return false;
-    Centre(c, figure);
+    if (!B->figure) return false;
+    for (int i = 0; i < 3; ++i) c[i] = At<double>(figure + B->figure + 8 * i);
     return true;
 }
 
@@ -402,7 +148,7 @@ bool GetRef(uintptr_t s, Ref& r) {
         int64_t n = (int64_t)At<int32_t>(s + B->player) + At<int64_t>(s + B->walkers);
         uintptr_t m = n >= 0 && (uint64_t)n < cnt ? Mach(s, (uint64_t)n) : 0;
         if (!m) {                                         // the first figure on foot
-            uintptr_t first = At<uintptr_t>(At<uintptr_t>(s + B->avatars) + 0x10);
+            uintptr_t first = At<uintptr_t>(At<uintptr_t>(s + B->avatars) + B->cur);
             for (uint64_t i = 0; i < cnt && !m; i++) if (Mach(s, i) == first) { m = first; n = (int64_t)i; }
         }
         if (!m) return false;
@@ -572,12 +318,13 @@ uint64_t ByName(uintptr_t s, const char* nm) {
     return UINT64_MAX;
 }
 bool SafeName(uintptr_t m, char* out, size_t n) {
-    __try { GStr g = At<GStr>(m + 8); if (!g.p || g.n >= n) return false; memcpy(out, g.p, (size_t)g.n); out[g.n] = 0; return true; }
+    __try { GStr g = At<GStr>(m + g_nameAt); if (!g.p || g.n >= n) return false; memcpy(out, g.p, (size_t)g.n); out[g.n] = 0; return true; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-// any machine's position: its vtable slot 22 (0xB0; 23 on 5c25, 24 on 4b79, 28 on 3c34, ml::PosSlot), as the trainer reads it (0x19C9B60 is the figure's own centre)
+// any machine's position: its vtable slot 22 (0xB0; 23 on 5c25, 24 on 4b79, 28 on 3c34, ml::PosSlot), as the trainer reads it (a figure's own position is figure.pos)
 using PosFn = void* (*)(double* out, uintptr_t m);
 bool SafeCentre(uintptr_t m, double* c) {
+    if (ml::PosSlot() < 0) return false;
     __try { (*(PosFn**)m)[ml::PosSlot()](c, m); return std::isfinite(c[0]) && std::isfinite(c[2]); }
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -595,10 +342,8 @@ GStr RowName(const void* value) {
     return len < 256 ? GStr{id, len} : GStr{};
 }
 void WhyOne(uintptr_t s, uint64_t i, int player, char* row, int* a, int* b, int* d) {
-    using P2 = bool (*)(uintptr_t, uint64_t);
     using P3 = bool (*)(uintptr_t, int, uint64_t);
     uint8_t* ib = g_ib;
-    if (B->isMach) __try { *a = ((P2)(ib + B->isMach))(s, i); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     if (B->rowof) __try {
         const GStr g = RowName(((RowOfFn)(ib + B->rowof))(s, i));
         if (g.p && g.n < 63) { memcpy(row, g.p, g.n); row[g.n] = 0; }
@@ -613,7 +358,7 @@ void RunCmd(uintptr_t s, const char* line) {
     if (!strcmp(op, "owners")) { OwnersLog(s, UINT64_MAX, nullptr); return; }
     if (!strcmp(op, "why")) {                            // the game's checks in its "which is yours" (0xCCDF30), per machine
         const int player = At<int>(s + B->player);
-        int* seat = At<int*>(s + B->player + 4);
+        int* seat = B->gens ? At<int*>(s + B->gens) : nullptr;
         for (uint64_t i = 0, c = Count(s); i < c; i++) {
             uintptr_t m = Mach(s, i); if (!m) continue;
             int a = -1, b = -1, d = -1; char r[64] = "?";
@@ -648,12 +393,15 @@ void RunCmd(uintptr_t s, const char* line) {
     } else if (!strcmp(op, "spawn") && sscanf_s(line, "%*s %63s %63s %f %f", a, (unsigned)sizeof a, b, (unsigned)sizeof b, &x, &z) == 4) {
         size_t al = strlen(a), bl = strlen(b);
         if (al > 15 || bl > 15) { Log("cmd: spawn: names up to 15 letters"); return; }
-        alignas(16) uint8_t req[0x100] = {};
+        alignas(16) uint8_t req[kRequest] = {};
         alignas(16) uint8_t res[0x200] = {};
-        *(uint8_t**)(req + 0x08) = req + 0x18; *(uint64_t*)(req + 0x10) = al; memcpy(req + 0x18, a, al + 1);
-        *(float*)(req + 0x28) = x; *(float*)(req + 0x2C) = z;
-        *(uint8_t**)(req + 0x38) = req + 0x48; *(uint64_t*)(req + 0x40) = bl; memcpy(req + 0x48, b, bl + 1);
-        req[0x70] = 2;
+        auto text = [&](uint32_t at, const char* src, size_t count) {   // a short string of the game: all in itself
+            *(uint8_t**)(req + at) = req + at + 16; *(uint64_t*)(req + at + 8) = count; memcpy(req + at + 16, src, count + 1);
+        };
+        text(B->boKind, a, al);
+        *(float*)(req + B->boX) = x; *(float*)(req + B->boZ) = z;
+        text(B->boName, b, bl);
+        req[B->boOrigin] = 2;
         SpawnRaw(res, s, req);
         Log("cmd: spawn %s named %s at (%.2f, %.2f): %s", a, b, x, z, ByName(s, b) != UINT64_MAX ? "there" : "refused");
     } else if (!strcmp(op, "peek") && sscanf_s(line, "%*s %63s %63s", a, (unsigned)sizeof a, b, (unsigned)sizeof b) == 2) {
@@ -868,8 +616,7 @@ int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, b
     size_t clen = cls ? strlen(cls) : 0;
     // The short storage in a game string is 15 bytes. Longer Workshop IDs
     // need the game's allocator because the factory can move the string.
-    const size_t maxID = S3Of(B) && Is(S3Of(B)->alloc,"534883ec20b8010000004885c9480f45") &&
-                         Is(B->strdtor, B->hStrDtor) ? 63 : 15;
+    const size_t maxID = S3Of(B) && B->strdtor ? 63 : 15;
     if (!clen || clen > maxID) { snprintf(out, n, "step out to order this machine"); return -1; }
     if (RoomSafe(s, cls)) { snprintf(out, n, "no room, the site has its 16 buckets and beds"); return -1; }
     char name[64] = "";
@@ -885,7 +632,7 @@ int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, b
     float side = 6.0f;
     if (ref.seated) { Footprint v; if (GetFoot(s, ref.n, v)) side += v.Radius(); }
     float rx = std::cos(ref.yaw), rz = -std::sin(ref.yaw);
-    alignas(16) uint8_t req[0x100] = {};
+    alignas(16) uint8_t req[kRequest] = {};
     alignas(16) uint8_t res[0x200] = {};
     auto assign = [&](size_t off, const char* src, size_t count) {
         uint8_t* str = req + off;
@@ -899,17 +646,17 @@ int SpawnBeside(uintptr_t s, const char* row, const char* cls, const Ref& ref, b
         memcpy(str, &data, sizeof data);
         memcpy(str+8, &count, sizeof count);
     };
-    assign(0x08, cls, clen);
-    assign(0x38, name, len);
-    *(float*)(req + 0x28) = (float)ref.x + rx * side;
-    *(float*)(req + 0x2C) = (float)ref.z + rz * side;
-    req[0x70] = 2;
+    assign(B->boKind, cls, clen);
+    assign(B->boName, name, len);
+    *(float*)(req + B->boX) = (float)ref.x + rx * side;
+    *(float*)(req + B->boZ) = (float)ref.z + rz * side;
+    req[B->boOrigin] = 2;
     Spawn(res, s, req);                                  // the limit as mod_loader.ini has it
     if (maxID > 15) {
         using Destroy = void (*)(uintptr_t);
         auto release = reinterpret_cast<Destroy>(g_ib+B->strdtor);
-        release(uintptr_t(req+0x38));
-        release(uintptr_t(req+0x08));
+        release(uintptr_t(req+B->boName));
+        release(uintptr_t(req+B->boKind));
     }
     uint64_t k = ByName(s, name);
     if (k == UINT64_MAX) { snprintf(out, n, "the game would not spawn it (the game's log says why)"); Log("kit: %s (a %s) not spawned: the game refused it", name, cls); return -1; }
@@ -961,6 +708,8 @@ bool IsOwned(uintptr_t s, const char* row) {
     const uintptr_t set = OwnedSet(s);
     return set && SetFind(set, row, strlen(row)) != set + 8;
 }
+// a catalog row's two kind bytes as one: 0x100 machine, 0x101 attachment, 0x102 trailer
+uint16_t RowType(const uint8_t* r) { return uint16_t(r[B->rowKind] | r[B->rowSold] << 8); }
 // Staging3 tracks workshop items on the site, but its stock unlock routine
 // skips them. Only add verified local player machines to this site's board.
 // Do not edit the global logbook or infer ownership from a name alone.
@@ -972,8 +721,8 @@ const char* LocalModRow(uintptr_t s, const std::string& name) {
     std::string item = name.compare(0, 10, "delivered_") == 0 ? name.substr(10) : name;
     const char* candidate = nullptr;
     for (uint32_t i = stock; i < count; ++i) {
-        const auto r = rows + 0x20 * i;
-        const auto kind = *(const uint16_t*)(r + 0x18);
+        const auto r = rows + B->rowSize * i;
+        const auto kind = RowType(r);
         if (kind != 0x100 && kind != 0x102) continue;
         const char* id = *(const char* const*)r;
         if (!id || !*id) continue;
@@ -987,18 +736,14 @@ InsertRow InsertLocal = nullptr;
 
 // On staging4 the unlock inlines the node copy. Use the game's unique-position lookup and
 // tree insertion, and its allocator for both the node and any long name. Unown frees both.
-struct Insert4 { const Build* b; uint32_t locate, insert; };
-const Insert4 kInsert4[] = { { &kC0b4, 0xC92390, 0x1C63AE0 }, { &k778e, 0xD5FD80, 0x1C87460 }, { &kB9b1, 0xD65B00, 0x1C70620 }, { &kD928, 0xCF1700, 0x1B1BA30 } };
-const Insert4* Insert4Of(const Build* b) { for (auto& i : kInsert4) if (i.b == b) return &i; return nullptr; }
 void InsertLocal4(uintptr_t set, const GStr* key) {
-    const Insert4* at = Insert4Of(B);
-    if (!at) return;
+    if (!B->locate || !B->nodeInsert || !B->alloc) return;
     struct Position { uintptr_t existing, parent; } pos{};
     using Locate = Position* (*)(Position*, uintptr_t, const char*, uint64_t);
     using Insert = void (*)(bool, uintptr_t, uintptr_t, uintptr_t);
     using Alloc = void* (*)(size_t);
     const auto alloc = reinterpret_cast<Alloc>(g_ib + S3Of(B)->alloc);
-    reinterpret_cast<Locate>(g_ib + at->locate)(&pos, set, key->p, key->n);
+    reinterpret_cast<Locate>(g_ib + B->locate)(&pos, set, key->p, key->n);
     if (!pos.parent || pos.existing) return;
     const uintptr_t head = set + 8;
     bool left = pos.parent == head;
@@ -1018,7 +763,7 @@ void InsertLocal4(uintptr_t set, const GStr* key) {
     }
     memcpy(text, key->p, name.n + 1);
     name.p = text;
-    reinterpret_cast<Insert>(g_ib + at->insert)(left, node, pos.parent, head);
+    reinterpret_cast<Insert>(g_ib + B->nodeInsert)(left, node, pos.parent, head);
     ++*reinterpret_cast<uint64_t*>(set + 0x28);
 }
 bool RegisterLocal(uintptr_t s, const char* row) {
@@ -1198,23 +943,13 @@ int g_maxVehicles = 0;
 bool SeveralOk() { return g_maxVehicles > 0; }
 void InitSeveral(const Build& b) {
     g_maxVehicles = 0;
-    const Several* v = SevOf(&b);
-    if (!v) return;
-    // Check both return paths, not just the list access in the prologue.
-    const bool rowsOk = &b == &kC0b4 ? Is(0xCE71A7, "498b81c83501004a8b04d8488b00") && Is(0xCE71CE, "498b81c83501004a8b04d8488b4078") :
-                        &b == &k778e ? Is(0xCCE787, "498b81881801004a8b04d8488b00") && Is(0xCCE7AE, "498b81881801004a8b04d8488b4078") :
-                        &b == &kB9b1 ? Is(0xCD6D27, "498b81081801004a8b04d8488b00") && Is(0xCD6D4E, "498b81081801004a8b04d8488b4078") :
-                        &b == &kD928 ? Is(0xC689E7, "498b81381801004a8b04d8488b00") && Is(0xC68A0E, "498b81381801004a8b04d8488b4078") : true;
-    if (!rowsOk || !Is(v->refuse, v->hRefuse) || !Is(v->count, v->hCount) || !Is(v->fee, v->hFee) || !Is(v->charge, v->hCharge) ||
-        !Is(v->make, v->hMake) || !Is(v->give, v->hGive) || !Is(v->sendOne, v->hSendOne) ||
-        !Is(b.rowof, v->hRowOf) || !StrDtor || !SendCheck) {
-        Log("kit: the game's paid deliveries are not what was expected");
-        return;
-    }
-    Refuse = (RefuseFn)(g_ib + v->refuse); Vehicles = (VehiclesFn)(g_ib + v->count); Fee = (FeeFn)(g_ib + v->fee);
-    Charge = (ChargeFn)(g_ib + v->charge); Make = (MakeFn)(g_ib + v->make); Give = (GiveFn)(g_ib + v->give);
-    SendOne = (SendOneFn)(g_ib + v->sendOne); RowOf = (RowOfFn)(g_ib + b.rowof);
-    g_maxVehicles = v->max;
+    if (!SevOf(&b)) return;
+    if (!b.refuse || !b.count || !b.fee || !b.charge || !b.make || !b.give || !b.sendOne || !b.rowof || !b.max || !StrDtor || !SendCheck)
+        return;                                           // the list's line or the send-back's says which
+    Refuse = (RefuseFn)(g_ib + b.refuse); Vehicles = (VehiclesFn)(g_ib + b.count); Fee = (FeeFn)(g_ib + b.fee);
+    Charge = (ChargeFn)(g_ib + b.charge); Make = (MakeFn)(g_ib + b.make); Give = (GiveFn)(g_ib + b.give);
+    SendOne = (SendOneFn)(g_ib + b.sendOne); RowOf = (RowOfFn)(g_ib + b.rowof);
+    g_maxVehicles = b.max;
 }
 // a string the game writes its reason in; its long text is the game's own allocation
 struct Reason {
@@ -1369,8 +1104,8 @@ bool LimitBody(uintptr_t s, int* count, int* max, double* fee) {
     const uint8_t* rows = nullptr; uint32_t stock = 0;
     const uint32_t c = kit::bring::Catalog(&rows, &stock);
     for (uint32_t k = 0; rows && k < c && k < stock; k++) {   // a dirt bike is free: the first row that costs something
-        const char* id = *(const char* const*)(rows + k * 0x20);
-        if (!id || *(const uint16_t*)(rows + k * 0x20 + 0x18) != 0x100) continue;
+        const char* id = *(const char* const*)(rows + k * B->rowSize);
+        if (!id || RowType(rows + k * B->rowSize) != 0x100) continue;
         const GStr g{ id, strlen(id) };
         if ((*fee = Fee(s, &g)) > 0) break;
     }
@@ -1381,8 +1116,8 @@ std::string DisplayOf(const std::string& row) {
     const uint8_t* rows = nullptr; uint32_t stock = 0;
     uint32_t c = kit::bring::Catalog(&rows, &stock);
     for (uint32_t k = 0; rows && k < c; k++) {
-        const char* nm = *(const char* const*)(rows + k * 0x20);
-        const char* d = *(const char* const*)(rows + k * 0x20 + 8);
+        const char* nm = *(const char* const*)(rows + k * B->rowSize);
+        const char* d = *(const char* const*)(rows + k * B->rowSize + B->rowShown);
         if (nm && d && row == nm) return d;
     }
     return row;
@@ -1504,65 +1239,39 @@ bool InitWith(uint8_t* ib, uint8_t* flag, kit::bring::LogFn log, const Build& b)
     g_ib = ib; B = &b;
     g_flag = flag ? flag : &g_noFlag;
     Foot = (FootFn)(ib + b.foot); Ring = (RingFn)(ib + b.ring); Put = (PutFn)(ib + b.put);
-    Spawn = (SpawnFn)(ib + b.spawn); Centre = Is(b.centre, b.hCentre) ? (CentreFn)(ib + b.centre) : nullptr; Rot = (RotFn)(ib + b.rot);
+    Spawn = (SpawnFn)(ib + b.spawn); Rot = (RotFn)(ib + b.rot);
     Free = (FreeFn)(ib + b.free);
-    auto opt = [](uint32_t rva, const char* hex) { return !rva || Is(rva, hex); };   // a check this build does not have
-    if (Is(b.findmine, b.hFindMine) && Is(b.sendback, b.hSendBack) && Is(b.sendcheck, b.hSendCheck)) {
+    if (b.findmine && b.sendback && b.sendcheck) {
         FindMine = (FindMineFn)(ib + b.findmine); SendCheck = (SendCheckFn)(ib + b.sendcheck);
         SendBackGame = (SendBackFn)(ib + b.sendback);
-    } else Log("kit: the game's send-back is not what was expected: the spawner cannot send machines back");
-    if (Is(b.own, b.hOwn) && Is(b.setfind, b.hSetFind) && Is(b.unlink, b.hUnlink) && Is(b.strdtor, b.hStrDtor) &&
-        opt(b.ownSetAt, b.hOwnSet) && opt(b.ownCountAt, b.hOwnCount)) {   // the set at site+owned, its count at +0x28
+    }
+    if (b.own && b.setfind && b.unlink && b.strdtor) {   // the set at site+owned, its count at +0x28
         OwnGame = (OwnFn)(ib + b.own); SetFind = (SetFindFn)(ib + b.setfind);
         Unlink = (UnlinkFn)(ib + b.unlink); StrDtor = (StrDtorFn)(ib + b.strdtor);
-    } else
-        Log("kit: the game's owned list is not what was expected: the spawner cannot make machines yours or remove them");
+    }
     InsertLocal = nullptr;
-    if (const Staging3* s3 = S3Of(&b))
-        if (SetFind && FindMine && Is(s3->ownSite, s3->hOwnSite) &&
-            Is(s3->insert,"4157415641554154555756534883ec28488b7110"))
-            InsertLocal = reinterpret_cast<InsertRow>(ib+s3->insert);
-    if (&b == &kC0b4 && SetFind && FindMine &&
-        Is(0xCEC0E3, "b940000000e8237df800") && Is(0x1C73E10, "534883ec20b8010000004885c9480f45") &&
-        Is(0xCEC140, "498d95b0fb00004989c04889442438e83c62faff") && Is(0xC92390, "415641554154555756534883ec304c8b6a10") &&
-        Is(0xCEC187, "e85479f700498385d8fb000001") && Is(0x1C63AE0, "84c94c8942084889d148c74210000000"))
-        InsertLocal = InsertLocal4;
-    if (&b == &k778e && SetFind && FindMine &&
-        Is(0xD604B4, "b9400000004c8bb658e00000e80b70f300") && Is(0x1C974D0, "534883ec20b8010000004885c9480f45") &&
-        Is(0xD60510, "4c89f249895c2428") && Is(0xD5FD80, "415641554154555756534883ec304c8b6a10") &&
-        Is(0xD60560, "e8fb6ef2004983462801") && Is(0x1C87460, "84c94c8942084889d148c74210000000"))
-        InsertLocal = InsertLocal4;
-    if (&b == &kB9b1 && SetFind && FindMine &&
-        Is(0xD66234, "b9400000004c8bb6d8df0000e82ba1f100") && Is(0x1C80370, "534883ec20b8010000004885c9480f45") &&
-        Is(0xD66290, "4c89f249895c2428") && Is(0xD65B00, "415641554154555756534883ec304c8b6a10") &&
-        Is(0xD662E0, "e83ba3f0004983462801") && Is(0x1C70620, "84c94c8942084889d148c74210000000"))
-        InsertLocal = InsertLocal4;
-    if (&b == &kD928 && SetFind && FindMine &&
-        Is(0xCF1D9F, "b9400000004c8bae18e00000e8302fe300") && Is(0x1B24CE0, "534883ec20b8010000004885c9480f45") &&
-        Is(0xCF1E03, "4c89ea4989c04889442438e8edf8ffff") && Is(0xCF1700, "415641554154555756534883ec304c8b6a10") &&
-        Is(0xCF1E40, "e8eb9be2004983452801") && Is(0x1B1BA30, "84c94c8942084889d148c74210000000"))
-        InsertLocal = InsertLocal4;
-    if (Staging4(&b) && !InsertLocal)
-        Log("kit: staging4 local station insertion not verified, skipping local registration");
+    if (const Build* s3 = S3Of(&b))
+        if (SetFind && FindMine && s3->ownSite && s3->insert)
+            InsertLocal = reinterpret_cast<InsertRow>(ib + s3->insert);
+    if (Staging4(&b) && b.alloc && SetFind && FindMine) InsertLocal = InsertLocal4;
     InitSeveral(b);
-    Room = Is(b.room, b.hRoom) ? (RoomFn)(ib + b.room) : nullptr;
     // the routines must be what this was written against
-    bool ok = Is(b.foot, b.hFoot) && Is(b.ring, b.hRing) && Is(b.put, b.hPut) && Is(b.spawn, b.hSpawn) &&
-              Is(b.centre, b.hCentre) && Is(b.rot, b.hRot) && Is(b.free, b.hFree);
+    bool ok = b.foot && b.ring && b.put && b.spawn &&
+              b.figure && b.rot && b.free;
     g_ok = ok;
-    FootMode = Is(b.footmode, b.hFootMode) ? (FootModeFn)(ib + b.footmode) : nullptr;
-    if (!FootMode) Log("kit: the game's on-foot test is not what was expected: the control mode is read instead");
-    if (ok && Is(b.station, b.hStation) && Is(b.beside, b.hBeside) && Is(b.pickA, "e8") && Is(b.pickB, "e8")) {
+    FootMode = b.footmode ? (FootModeFn)(ib + b.footmode) : nullptr;
+    if (ok && b.station && b.beside && Is(b.pickA, "e8") && Is(b.pickB, "e8")) {
         Station = (StationFn)(ib + b.station); Beside = (BesideFn)(ib + b.beside);
-    } else Log("kit: the game's forward-station place picker is not what was expected: \"At the station\" leaves yours where it is");
+    } else if (ok && b.station && b.beside && b.pickA && b.pickB)
+        Log("kit: the game's forward-station place picker is not what was expected: \"At the station\" leaves yours where it is");
     PlaceAt = (PlaceAtFn)(ib + b.placeat); Ground = (GroundFn)(ib + b.ground);
-    g_cmdOk = ok && Is(b.placeat, b.hPlaceAt) && Is(b.ground, b.hGround);
-    GameOrder = Is(b.gameOrder, b.hOrder) ? (GameOrderFn)(ib + b.gameOrder) : nullptr;
+    g_cmdOk = ok && b.placeat && b.ground;
+    GameOrder = b.gameOrder ? (GameOrderFn)(ib + b.gameOrder) : nullptr;
     // the catalog: built once by the game (its stock rows, then one per mod item); the stock rows' size is the
     // mov r8d, <bytes> at catStockAt
-    if (Is(b.catalog, b.hCatalog) && Is(b.catStockAt, b.hCatStock)) {
+    if (b.catalog && b.catStockAt) {
         CatalogGame = (CatalogFn)(ib + b.catalog);
-        g_catStock = *(const uint32_t*)(ib + b.catStockAt + 2) / 0x20;
+        g_catStock = *(const uint32_t*)(ib + b.catStockAt + 2) / b.rowSize;
     }
     {
         char exe[MAX_PATH] = ""; GetModuleFileNameA(nullptr, exe, MAX_PATH);
@@ -1571,25 +1280,109 @@ bool InitWith(uint8_t* ib, uint8_t* flag, kit::bring::LogFn log, const Build& b)
     }
     return ok;
 }
+
+// What the loader reads or writes by these rows ends inside `room` bytes; else one line, and the part is off.
+struct Field { const char* name; uint32_t at, size; };
+bool Fits(const char* part, std::initializer_list<Field> fields, uint32_t room, kit::bring::LogFn log) {
+    for (const Field& f : fields)
+        if (f.size > room || f.at > room - f.size) {
+            log("%s: off, %s in the list for this build of the game does not fit", part, f.name);
+            return false;
+        }
+    return true;
+}
+
+// Every number out of the list; one line for each part of the spawner that a missing one switches off.
+void FromList(kit::bring::LogFn log) {
+    Build& b = g_list;
+    b = Build{};
+    // A list says "not there" both for a game without the limit and for one whose routines were not found: only a game
+    // known to be older than the limit may go without them. Never free copies past the game's limit. The number in the
+    // game's own text is the same on every version ("0.2.0"), so the two older games are known by their id.
+    const std::string& id = mods::GameId();
+    b.several = id != "a6b08be93651" && id != "6b14b4017d86";   // 27427751, 27489676
+    b.order = numbers::Object("site.order_busy", "site.order", "order.busy");
+    b.owned = numbers::Object("site.owned", "site.company", "company.owned");
+    bool core = numbers::Part("the spawner",
+        { { "site.machines", &b.mach }, { "site.seat", &b.seat }, { "site.seat_gen", &b.player }, { "site.first_walker", &b.walkers },
+          { "site.tick", &b.tick }, { "site.walkers", &b.avatars }, { "site.control", &b.control }, { "site.reach", &b.reach },
+          { "site.state", &b.state }, { "site.machine_owners", &b.owner }, { "player.heading", &b.heading },
+          { "machine.footprint", &b.foot }, { "place.ring", &b.ring }, { "machine.put_down", &b.put }, { "machine.spawn", &b.spawn },
+          { "figure.pos", &b.figure }, { "walkers.cur", &b.cur }, { "walkers.finish", &b.fin }, { "build_order.kind", &b.boKind },
+          { "build_order.name", &b.boName }, { "build_order.x", &b.boX }, { "build_order.z", &b.boZ },
+          { "build_order.origin", &b.boOrigin }, { "machine.rotation", &b.rot }, { "mem.free", &b.free },
+          { "footprint.list", &b.footList } }, log) &&
+        Fits("the spawner", { { "footprint.list", b.footList, uint32_t{ 3 * sizeof(void*) } } }, kFootRoom, log) &&
+        Fits("the spawner", { { "build_order.kind", b.boKind, 32 }, { "build_order.name", b.boName, 32 }, { "build_order.x", b.boX, 4 },
+                              { "build_order.z", b.boZ, 4 }, { "build_order.origin", b.boOrigin, 1 } }, kRequest, log);
+    core = core && numbers::ListForm("the spawner", log, &b.counted) && numbers::Part("the spawner", { { "machine.name", &g_nameAt } }, log);
+    if (core && (!b.order || !b.owned || !numbers::Has("machine.pos_slot_at")))
+        log("the spawner: off, the list for this build of the game has no %s",
+            !b.order ? "site.order_busy" : !b.owned ? "site.owned" : "machine.pos_slot_at");
+    if (!core || !b.order || !b.owned || !numbers::Has("machine.pos_slot_at")) { // the on-foot position stays
+        const bool several = b.several;
+        b = Build{};
+        b.several = several;
+        numbers::Get("figure.pos", b.figure);
+        return;
+    }
+    numbers::Part("the spawner's send-back",
+        { { "machine.find_mine", &b.findmine }, { "machine.send_back", &b.sendback }, { "machine.no_send_back_asked", &b.sendcheck } }, log);
+    if (!numbers::Get("unlock.own_row", b.own) && !numbers::Get("unlock.own_view", b.own))
+        log("the spawner's owned list (make yours, remove): off, the list for this build of the game has no unlock.own_row");
+    else
+        numbers::Part("the spawner's owned list (make yours, remove)",
+            { { "set.find", &b.setfind }, { "set.unlink", &b.unlink }, { "string.destroy", &b.strdtor } }, log);
+    // The unlock puts an owned row in by a call, or does it inline (then its two steps).
+    numbers::Get("unlock.insert_call", b.ownSite);
+    numbers::Get("unlock.insert", b.insert);
+    numbers::Get("unlock.locate", b.locate);
+    numbers::Get("unlock.node_insert", b.nodeInsert);
+    if (numbers::Part("the spawner's rows on your own forward station", { { "site.hosted", &b.online }, { "mem.new", &b.alloc } }, log) &&
+        !(b.ownSite && b.insert) && !(b.locate && b.nodeInsert))
+        log("the spawner's rows on your own forward station: off, the list for this build of the game has no unlock.insert");
+    if (b.several) {
+        std::uint32_t last = 0;
+        if (numbers::Part("the spawner's paid deliveries",
+                { { "deliver.refusal", &b.refuse }, { "vehicles.count", &b.count }, { "fee.delivery", &b.fee },
+                  { "deliver.charge", &b.charge }, { "machine.build", &b.make }, { "machine.set_owner", &b.give },
+                  { "machine.send_back_one", &b.sendOne }, { "deliver.last", &last }, { "machine.name_of", &b.rowof } }, log))
+            b.max = static_cast<int>(last) + 1;
+    } else numbers::Get("machine.name_of", b.rowof);
+    numbers::Part("the spawner's \"At the station\"",
+        { { "station.nearest", &b.station }, { "station.beside", &b.beside }, { "place.pick_a", &b.pickA }, { "place.pick_b", &b.pickB } }, log);
+    numbers::Part("the spawner's on-foot test", { { "player.on_foot", &b.footmode } }, log);
+    numbers::Part("moving machines from a script", { { "place.at", &b.placeat }, { "place.ground", &b.ground } }, log);
+    if (!(numbers::Part("the spawner's order", { { "order.take", &b.gameOrder }, { "order_request.tool", &b.orTool },
+              { "order_request.flags", &b.orFlags }, { "order_request.machine", &b.orMachine } }, log) &&
+          Fits("the spawner's order", { { "order_request.tool", b.orTool, 32 }, { "order_request.flags", b.orFlags, 4 },
+                                        { "order_request.machine", b.orMachine, 4 } }, kRequest, log)))
+        b.gameOrder = 0;
+    // a row begins with its id (a pointer to its characters)
+    if (!(numbers::Part("the spawner's catalog", { { "catalog.rows", &b.catalog }, { "catalog.stock_at", &b.catStockAt },
+              { "catalog.row_size", &b.rowSize }, { "catalog.shown", &b.rowShown }, { "catalog.kind", &b.rowKind },
+              { "catalog.sold", &b.rowSold } }, log) &&
+          Fits("the spawner's catalog", { { "catalog.row_size", b.rowSize, 0 } }, kRequest, log) &&   // no larger one is believed
+          Fits("the spawner's catalog", { { "catalog.row_size", 0, 8 }, { "catalog.shown", b.rowShown, 8 },
+                                          { "catalog.kind", b.rowKind, 1 }, { "catalog.sold", b.rowSold, 1 } }, b.rowSize, log)))
+        b.catalog = 0;
+    numbers::Get("site.gens", b.gens);                    // the "why" test verb alone
+    numbers::Part("the spawner's \"why\" test verb", { { "machine.mine_ok", &b.mineOk }, { "machine.not_other", &b.notOther } }, log);
+}
 }  // namespace kbr
 
 // PlayerPos is part of the SDK even when the player leaves F10 off.
-bool kit::bring::InitPosition(std::uint8_t* ib, const char* id) {
-    kbr::g_ib = ib;
-    for (auto* b : kbr::kLightBuilds) {
-        if (strcmp(id, b->id)) continue;
-        if (!kbr::Is(b->centre, b->hCentre)) return false;
-        // FigurePos needs the build even if the spawner never calls InitLight.
-        kbr::B = b;
-        kbr::Centre = (kbr::CentreFn)(ib + b->centre);
-        return true;
-    }
-    return false;
+bool kit::bring::InitPosition() {
+    std::uint32_t figure = 0;
+    if (!numbers::Get("figure.pos", figure)) return false;
+    kbr::B = &kbr::g_list;                    // FigurePos needs it even if the spawner never calls InitLight
+    kbr::g_list.figure = figure;
+    return true;
 }
 bool kit::bring::InitLight(std::uint8_t* ib, const char* id, LogFn log) {
-    const kbr::Build* bd = nullptr;
-    for (const kbr::Build* x : kbr::kLightBuilds) if (id && !strcmp(id, x->id)) bd = x;
-    if (!bd) return false;
+    kbr::FromList(log);
+    const kbr::Build* bd = &kbr::g_list;
+    if (!bd->spawn) return false;
     bool ok = kbr::InitWith(ib, nullptr, log, *bd);
     kbr::g_lightBuild = ok;
     kbr::Log("kit: the spawner's bring, send back and remove on game %s: %s (order %s, catalog %s with %u stock rows, send back %s, owned list %s)",
@@ -1605,17 +1398,18 @@ bool kit::bring::Order(std::uintptr_t site, const char* row, std::uint32_t flags
     if (!kbr::GameOrder || !site || !row) return false;
     __try {
         flags = KitBeforeOrder(site, row, flags);         // seated / on foot: as the kit's F6 menu did
-        alignas(16) std::uint8_t req[0x50] = {};
+        alignas(16) std::uint8_t req[kbr::kRequest] = {};
         *(const char**)(req + 0x00) = row; *(std::uint64_t*)(req + 0x08) = strlen(row);
-        *(std::uint8_t**)(req + 0x20) = req + 0x30;       // the empty second string
-        *(std::uint32_t*)(req + 0x40) = flags;
-        // Staging3 can also request a specific existing machine. Zero means
-        // machine 0, while a catalog order leaves this selection unset.
-        if (kbr::S3Of(kbr::B)) *reinterpret_cast<int32_t*>(req + 0x48) = -1;
+        *(std::uint8_t**)(req + kbr::B->orTool) = req + kbr::B->orTool + 16;   // the empty second string
+        *(std::uint32_t*)(req + kbr::B->orFlags) = flags;
+        // The game can also be asked for one certain machine of yours, on every build. Zero means machine 0; a
+        // catalog order leaves this selection unset.
+        *reinterpret_cast<int32_t*>(req + kbr::B->orMachine) = -1;
         kbr::GameOrder(site, req);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { kbr::Log("kit: the order of %s failed", row); return false; }
 }
+kit::bring::RowShape kit::bring::Shape() { return { kbr::B->rowSize, kbr::B->rowShown, kbr::B->rowKind, kbr::B->rowSold }; }
 std::uint32_t kit::bring::Catalog(const std::uint8_t** rows, std::uint32_t* stock) {
     *rows = nullptr; *stock = 0;
     if (!kbr::CatalogGame) return 0;
@@ -1630,7 +1424,7 @@ std::uint32_t kit::bring::Catalog(const std::uint8_t** rows, std::uint32_t* stoc
 bool kit::bring::FigureCentre(std::uintptr_t figure, double xyz[3]) {
     if (!figure) return false;
     alignas(32) double c[4] = {};
-    __try { if (!kbr::FigurePos(figure, c)) return false; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __try { if (!kbr::FigurePos(figure, c)) return false; } __except (gw::Ours(GetExceptionCode())) { return false; }
     if (!std::isfinite(c[0]) || !std::isfinite(c[1]) || !std::isfinite(c[2])) return false;
     xyz[0] = c[0]; xyz[1] = c[1]; xyz[2] = c[2];
     return true;
@@ -1642,7 +1436,7 @@ bool kit::bring::Where(std::uintptr_t site, double& x, double& z, std::uintptr_t
         if (!kbr::GetRef(site, r)) return false;
         x = r.x; z = r.z; driven = r.seated ? r.m : 0;
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    } __except (gw::Ours(GetExceptionCode())) { return false; }
 }
 void kit::bring::Tick(std::uintptr_t site) {
     if (!kbr::g_ok || !site) return;

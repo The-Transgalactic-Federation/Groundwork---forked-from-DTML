@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // The loader's side of sdk/modloader.h: the events code mods ask for, their settings, the paper HUD's cards and
 // notes. kit.cpp reads each mod.toml (events = [...], [[setting]]) and puts in the hooks the events need; the hooks
 // call the Dispatch functions here.
@@ -33,6 +34,7 @@ void SetSite(bool known, std::uint32_t machines, std::uint32_t seat, std::uint32
 // a list in the site at `at`: its first item and how many (0 when it makes no sense). The game kept pointer and end
 // until 6b14b4017d86, pointer and count since 8bc760ee0dcf. Not guarded: call inside __try
 bool ListsCounted();
+void SetNameAt(std::uint32_t at);                          // where a machine keeps its name; 0: names are off
 std::uint64_t ListOf(std::uintptr_t at, std::size_t itemSize, std::uintptr_t* first);
 
 // the site's machine list (the inspector): count, the n-th machine (0 past the end), any machine's position
@@ -60,6 +62,15 @@ void Toast(const char* t);                               // a passing note from 
 // hot reload: every event callback of this module is dropped and their slots freed (true), once no callback runs.
 // false (and why) for a module that used HookCall: its hooks stay, so it must stay loaded.
 bool DropModule(void* module, std::string* why);
+// Groundwork (groundwork.h) calls into the DLL of `fn` from now on: it must stay loaded, like one that used HookCall.
+void KeepLoaded(const void* fn);
+// Groundwork's own hooks go through the same chain as the mods' (HookCall). CallGoes: the call or jmp at `site` goes to `to` in the game,
+// or did before mods hooked it, and may be hooked; nothing is written. HookedBy: this DLL hooked the call itself.
+bool CallGoes(std::uint32_t site, std::uint32_t to);
+// where the call at `site` goes in the game, or went before mods hooked it; false: no call that may be hooked
+bool CallTarget(std::uint32_t site, std::uint32_t& to);
+bool HookCall(const char* who, std::uint32_t site, std::uint32_t to, void* fn, void** orig);
+bool HookedBy(void* module, std::uint32_t site);
 }
 
 extern "C" std::uint8_t g_modMouse;                      // a mod's window has the mouse (kit_thunks.asm)

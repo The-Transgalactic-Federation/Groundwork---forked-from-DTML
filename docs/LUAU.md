@@ -219,7 +219,7 @@ Staging2 `3c3449b46d64` can use the host's native mods for a session. A guest ma
 - Every player in a session needs the same mods (the game refuses a join otherwise) and should have the same loader
   version, so every game's scripts get the same functions.
 - Time of day and props cannot be changed yet: staging 0.2.0 draws daylight whatever the hour, and stands props
-  only when a site is built. See [ROADMAP.md](ROADMAP.md).
+  only when a site is built.
 
 ## For code mods
 
@@ -286,3 +286,5 @@ Code mods learn about sessions with `ml->Session(&player)` (`ml->version >= 5`, 
 | `<mod>: Luau function lib.name added` | A code mod added a function. |
 | `luau: sessions: in-session flag site+0x..., this game's player site+0x...` | Found at start: `loader.session()` works. `(NOT found ...)` means this build is laid out differently: scripts see single player. |
 | `luau: world.add_money on a guest's game: not done, ...` | A script called a world-changing function on a guest's game; only the host's game changes the world. Told once per function. |
+
+*Changed for Groundwork, from veilednet's original (MIT).*

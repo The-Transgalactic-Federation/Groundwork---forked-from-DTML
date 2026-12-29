@@ -1,3 +1,4 @@
+# Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 #!/usr/bin/env python3
 """dt_check.py - check a mod in the game's own format (format 2) before you start the game.
 
@@ -728,7 +729,7 @@ def check_item(folder, file, rep):
         p = os.path.join(folder, f)
         if not os.path.isfile(p): rep.err(f"{tag}: names '{f}', which is not in the folder"); continue
         ext = os.path.splitext(f)[1].lower()
-        lim = 1 << 20 if f.endswith(".walk.toml") or "rig" in f else LIMITS.get(ext)
+        lim = 1 << 20 if f.endswith((".walk.toml", "_walk.toml")) or "rig" in f else LIMITS.get(ext)
         if lim and os.path.getsize(p) > lim: rep.err(f"{f}: {os.path.getsize(p)} bytes, at most {lim}")
         if ext == ".wav": check_wav(p, rep)
         if ext == ".mesh":

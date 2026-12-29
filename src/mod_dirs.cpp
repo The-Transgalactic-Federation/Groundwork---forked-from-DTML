@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // Where mods are (mod_dirs.h): mod folders and zipped mods in <game>\mods, as one list.
 //
 // A zip is unpacked once to mods\.unpacked\<zip name>\ and used from there like a folder; mods\.unpacked\<zip>.stamp
@@ -12,6 +13,8 @@
 #include "kit.h"
 #include "mod_config.h"
 #include "official.h"
+#include "known_files.h"
+#include "own.h"
 #include "inflate.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -23,6 +26,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -99,6 +103,7 @@ struct ZEntry { std::string name; uint16_t flags = 0, method = 0, time = 0, date
 
 struct Zip {
     FILE* f = nullptr;
+    long long size = 0;
     std::vector<ZEntry> e;
     std::string err;
     ~Zip() { if (f) fclose(f); }
@@ -106,7 +111,7 @@ struct Zip {
         f = _wfopen(p.c_str(), L"rb");
         if (!f) { err = "it cannot be opened"; return false; }
         _fseeki64(f, 0, SEEK_END);
-        long long size = _ftelli64(f);
+        size = _ftelli64(f);
         if (size < 22) { err = "it is not a zip"; return false; }
         long long tail = std::min<long long>(size, 65557);
         std::vector<uint8_t> b((size_t)tail);
@@ -154,6 +159,7 @@ struct Zip {
         if (z.flags & 1) { why = "it is password protected"; return false; }
         if (z.method != 0 && z.method != 8) { why = "it is packed with method " + std::to_string(z.method) + " (zip it again as a normal zip)"; return false; }
         if (z.usize > (1ull << 31) || z.csize > (1ull << 31)) { why = "it is too big"; return false; }
+        if (z.csize > (uint64_t)size) { why = "it is cut short"; return false; }
         uint8_t h[30];
         if (_fseeki64(f, (long long)z.local, SEEK_SET) || fread(h, 1, 30, f) != 30 || R32(h) != 0x04034b50) { why = "its header is broken"; return false; }
         if (_fseeki64(f, (long long)z.local + 30 + R16(h + 26) + R16(h + 28), SEEK_SET)) { why = "it cannot be read"; return false; }
@@ -161,7 +167,8 @@ struct Zip {
         if (!b.empty() && fread(b.data(), 1, b.size(), f) != b.size()) { why = "it is cut short"; return false; }
         if (z.method == 0) out.assign((const char*)b.data(), b.size());
         else {
-            dtz::Inflate in; in.in = b.data(); in.n = b.size(); in.out.reserve((size_t)z.usize);
+            dtz::Inflate in; in.in = b.data(); in.n = b.size(); in.max = (size_t)z.usize;
+            in.out.reserve((size_t)std::min<uint64_t>(z.usize, 1040 * z.csize)); // Deflate cannot give more
             if (!in.Run()) { why = "it does not unpack"; return false; }
             out = std::move(in.out);
         }
@@ -310,7 +317,7 @@ DWORD WINAPI ShowNotices(LPVOID) {
             if (g_queue.empty()) { g_showing = false; return 0; }
             t = g_queue.front(); g_queue.erase(g_queue.begin());
         }
-        MessageBoxW(nullptr, Wide(t).c_str(), L"Dirt Town Mod Loader", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+        MessageBoxW(nullptr, Wide(t).c_str(), L"Groundwork", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
     }
 }
 }  // namespace
@@ -554,7 +561,7 @@ bool GameHasMods() { return g_gameMods; }
 int GameModFormat() { return g_gameFormat; }
 const std::vector<std::string>& OfficialCopies() { return g_official; }
 
-void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
+void Prepare(const fs::path& game, const char* loaderVersion, LogFn log, bool threadsMayRun) {
     if (log) Log = log;
     g_game = game; g_cache = game / "mods" / ".unpacked";
     ReadGameId(); ReadSteam(game);
@@ -632,6 +639,14 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
         }
     }
     std::sort(all.begin(), all.end(), [](const Mod& a, const Mod& b) { return a.low < b.low; });
+    // Every file that the installs below compare, looked at side by side (known_files.h).
+    std::vector<fs::path> compared;
+    if (g_gameMods) for (auto& m : all) for (auto& e : fs::directory_iterator(m.dir / "official", ec)) {
+        compared.push_back(e.path());
+        for (auto& t : gameMods) compared.push_back(t / e.path().filename());
+    }
+    const int threads = threadsMayRun ? (int)std::clamp(std::thread::hardware_concurrency(), 1u, 8u) : 1;
+    known::Ahead({ root / ".known-files", OWN_NAME " " OWN_VERSION, cfg::Features().keep, threads }, compared, Log);
     g_dirs.clear(); g_handed = 0;
     std::map<std::string, std::vector<std::string>> dependencies;
     for (auto& m : all) {
@@ -694,7 +709,8 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
     // Stable topological order. Missing and circular dependencies never load.
     auto pending = std::move(g_dirs);
     g_dirs.clear();
-    std::set<std::string> ready;
+    // Groundwork is in this loader: `requires = ["groundwork"]`. One without it says why it skips such a mod.
+    std::set<std::string> ready{ "groundwork" };
     while (!pending.empty()) {
         auto n = pending.size();
         for (auto it = pending.begin(); it != pending.end();) {
@@ -728,6 +744,7 @@ void Prepare(const fs::path& game, const char* loaderVersion, LogFn log) {
 
 const std::vector<fs::path>& Dirs() { return g_dirs; }
 const char* LoaderVersion() { return g_mineText.c_str(); }
+void SetLoaderVersion(const char* version) { g_mineText = version; }
 int Count() {
     int n = g_handed;                                      // the mods handed to the game's own mods folder count too
     std::error_code ec;
@@ -807,7 +824,7 @@ void Report() {
         key += "|" + l.name + "@" + l.text;
     }
     if (!later.empty())
-        Notice(key, "These mods need a newer Dirt Town Mod Loader than this one (" + g_mineText + "), so they are not loaded:\n" + later +
+        Notice(key, "These mods need a newer loader than this one (Groundwork, which does what veilednet's loader " + g_mineText + " does), so they are not loaded:\n" + later +
                "\n\nInstall the newest loader: its version.dll goes next to dirttown.exe.");
 }
 

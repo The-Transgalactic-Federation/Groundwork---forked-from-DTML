@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // Where mods are: one list every part of the loader reads (mod_dirs.cpp).
 //
 //   mods\<name>\          a mod folder
@@ -19,7 +20,8 @@ namespace mods {
 using LogFn = void (*)(const char* fmt, ...);
 
 // once, first thing at start: unpacks the zips, lists the mods
-void Prepare(const std::filesystem::path& game, const char* loaderVersion, LogFn log);
+// threadsMayRun: false inside DllMain, where a new thread could not begin before its end.
+void Prepare(const std::filesystem::path& game, const char* loaderVersion, LogFn log, bool threadsMayRun = false);
 // every mod folder that loads, in dependency order (a folder beats a zip of the same name)
 const std::vector<std::filesystem::path>& Dirs();
 // how many of those are mods a player installed: a mod.toml, an override or sites folder, or a code .dll in it
@@ -27,6 +29,8 @@ const std::vector<std::filesystem::path>& Dirs();
 int Count();
 // the loader's version, as Prepare was given it
 const char* LoaderVersion();
+// What LoaderVersion() answers when Prepare does not run (the loader stepped back).
+void SetLoaderVersion(const char* version);
 // the folder of the mod named (its folder name), empty when it is not installed or turned off
 std::filesystem::path Dir(const std::string& name);
 // the same as a plain string with the backslash at the end ("" when not installed), for fopen

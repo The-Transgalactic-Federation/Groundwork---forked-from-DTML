@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 #pragma once
 #include "kit.h"
 #include "kit_bring.h"
@@ -26,7 +27,8 @@ public:
             previous = nullptr;
             return;
         }
-        size_t bytes = size_t(n) * 0x20;
+        const auto shape = kit::bring::Shape();
+        size_t bytes = size_t(n) * shape.size;
         const bool same = previous == rows && site == previousSite && snapshot.size() == bytes &&
                           !memcmp(snapshot.data(), rows, bytes);
         if (same && !refresh) return;
@@ -35,8 +37,9 @@ public:
         snapshot.assign(rows, rows + bytes);
         items.clear();
         for (uint32_t i = 0; i < n; i++) {
-            const uint8_t* r = rows + i * 0x20;
-            Row x{ r, *(const char* const*)r, *(const char* const*)(r + 8), *(const uint64_t*)(r + 0x18) & 0xFFFF, i < stock ? "" : "mod", "" };
+            const uint8_t* r = rows + i * shape.size;
+            Row x{ r, *(const char* const*)r, *(const char* const*)(r + shape.shown), uint64_t(r[shape.kind] | r[shape.sold] << 8),
+                   i < stock ? "" : "mod", "" };
             if (!x.name || !x.display || !*x.name) continue;
             if (x.type != 0x100 && x.type != 0x101 && x.type != 0x102 && x.type != 0x1) continue;
             if (i < stock && x.type == 0x100) {

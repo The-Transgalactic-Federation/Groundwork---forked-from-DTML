@@ -1,3 +1,4 @@
+; Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 ; Entry points the game's code jumps to (through 14-byte jumps placed next to the game, see kit.cpp PatchLight).
 ; They save what the game may still use, call the C++ side and go back to the game.
 ; Built with ml64 (MASM) together with kit.cpp.
@@ -9,13 +10,15 @@ EXTERN g_modMouse:BYTE          ; a code mod's window has the mouse (ml_api.cpp)
 EXTERN g_spawnerOpen:BYTE       ; the spawner sheet is out (kit_spawner.cpp)
 
 PUBLIC KitItemSpyThunk, g_kitItemOrig, g_kitHudNext, g_kitLateNext, g_kitMouseNext
-PUBLIC KitHudThunkR15, KitHudLateThunkR15, KitMouseThunkBl, KitMouseThunkAl, KitLightSprings, g_kitLightSprings
+PUBLIC KitHudThunkR15, KitHudLateThunkR15, KitMouseThunkBl, KitLightSprings, g_kitLightSprings
+PUBLIC KitMouseThunkSlot, g_kitMouseSlot
 PUBLIC KitHudThunkRdi, KitHudLateThunkRdi, KitHudThunkR12, KitHudLateThunkR12, KitHudThunkR14, KitHudLateThunkR14
 
 .data
 g_kitHudNext    dq 0            ; what the main loop's HUD call called before
 g_kitLateNext   dq 0            ; the main loop's call after the HUD, made with the debug overlay on or off
 g_kitMouseNext  dq 0            ; the replaced mouse compare, run again on the stub page
+g_kitMouseSlot  dq 0            ; where the main loop's stack keeps the wanted mouse state (d92831bb5c11)
 g_kitLightSprings dq 0          ; the game's springs
 g_kitItemOrig   dq 0            ; the draw-item routine's body, moved to the stub page
 
@@ -169,18 +172,19 @@ freebl:
     jmp     qword ptr [g_kitMouseNext]
 KitMouseThunkBl ENDP
 
-; Same compare on staging5 27700264, with the flag in al.
-KitMouseThunkAl PROC
+; d92831bb5c11: the state is on the main loop's stack and read again later in the frame, so it is cleared there. The
+; replaced code loads eax from that place next: rax is free here, and the jump leaves rsp as the main loop has it.
+KitMouseThunkSlot PROC
     cmp     byte ptr [g_modMouse], 0
-    jne     freeal
+    jne     freeslot
     cmp     byte ptr [g_spawnerOpen], 0
     je      @F
-freeal:
-    mov     al, 0
-    mov     byte ptr [rsp+3D0h], 0  ; current capture flag, copied to the previous frame flag at +460h
+freeslot:
+    mov     rax, qword ptr [g_kitMouseSlot]
+    mov     byte ptr [rsp+rax], 0
 @@:
     jmp     qword ptr [g_kitMouseNext]
-KitMouseThunkAl ENDP
+KitMouseThunkSlot ENDP
 
 ; the springs' calls (rcx = site): the game's springs, then the code mods' tick
 KitLightSprings PROC

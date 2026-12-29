@@ -13,7 +13,7 @@ Place root keys before the first table. All keys below are optional. A plain rep
 | `loader = "4.0"` | Minimum loader version. Use this if you depend on v4 behavior |
 | `game = ["3c3449b46d64"]` | Restrict to tested build IDs. Omit for portable mods |
 | `needs = ["ui/card.jpg"]` | Files required inside your package, relative to the file root below |
-| `requires = ["base_pack"]` | Other active loader folder IDs, case-insensitive. Missing or circular dependencies skip the dependent package |
+| `requires = ["base_pack"]` | Other active loader folder IDs, case-insensitive. Missing or circular dependencies skip the dependent package. `groundwork` is part of this loader: a mod with `gw_start` names it, so that a loader without Groundwork says why it skips the mod |
 | `events = ["tick"]` | Native [events](CODE_MODS.md) needed at startup |
 
 For a game-native machine, use the game's [`[[requires]]` rows](OFFICIAL_MODS.md#native-dependencies) in the inner manifest. The loader's `requires` array refers only to loader folders.
@@ -47,3 +47,5 @@ help = "Show a greeting in a site."
 ```
 
 See [site layout](MAKING_MODS.md) for `sites/<site>/`. The reserved `official/` folder makes the package a [machine installer](OFFICIAL_MODS.md). Its outer DLLs, overrides and loader dependencies do not participate. Ship extra behavior separately.
+
+*Changed for Groundwork, from veilednet's original (MIT).*

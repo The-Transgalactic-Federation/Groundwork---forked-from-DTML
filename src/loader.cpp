@@ -1,12 +1,15 @@
-// Dirt Town Mod Loader
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
+// Groundwork, the loader. Built on the Dirt Town Mod Loader by veilednet.
 //
 // A proxy version.dll: Windows loads it from the game folder in place of the system one, it forwards
 // every version.dll function to the real one, and it lets mods replace any of the
 // game's data files (the ones packed in data.pack) with loose files:
 //
-//     <game>/mods/<mod name>/override/<path inside data>     e.g. mods/cedar_creek/override/props.toml
+//     <game>/mods/<mod name>/override/<path inside data>     e.g. mods/my_site/override/props.toml
 //
-// and it loads every mod's own code: <game>/mods/<mod name>/*.dll           e.g. mods/trainer/dt_trainer.dll
+// and it loads every mod's own code: <game>/mods/<mod name>/*.dll           e.g. mods/my_mod/my_mod.dll
+//
+// Where things are in the game comes from a list for each build: groundwork/places (docs/GAME_VERSIONS.md).
 //
 // The file reader is only needed when discovery produces actual overrides.
 #include <windows.h>
@@ -26,6 +29,10 @@
 #include "mod_dirs.h"
 #include "ml_api.h"
 #include "luau_bridge.h"
+#include "numbers.h"
+#include "own.h"
+#include "places_service.h"
+#include "groundwork.h"
 
 namespace fs = std::filesystem;
 
@@ -304,7 +311,7 @@ static void Reload(Plugin& pl) {
                  "(new scripts get the new build's)", name.c_str(), fns, fns == 1 ? "" : "s");
     else FreeLibrary(pl.mod);
     pl.mod = LoadCopy(pl);
-    if (pl.mod) { Log("hot reload: %s reloaded (build %d)", name.c_str(), pl.gen); ml::Toast(("Reloaded " + name).c_str()); }
+    if (pl.mod) { gw::StartMod(pl.mod, pl.src); Log("hot reload: %s reloaded (build %d)", name.c_str(), pl.gen); ml::Toast(("Reloaded " + name).c_str()); }
     else { Log("hot reload: %s FAILED to load (error %lu)", name.c_str(), GetLastError()); ml::Toast(("Reload failed: " + name).c_str()); }
 }
 
@@ -355,12 +362,14 @@ static DWORD WINAPI LoadPlugins(LPVOID) {
         Stamp(p, pl.stamp, pl.size);
         HMODULE m = hot ? LoadCopy(pl) : LoadLibraryW(p.c_str());
         DWORD err = m ? 0 : GetLastError();
-        std::lock_guard<std::mutex> lk(g_mx);
         if (m) Log("code mod loaded: %s", U8(p).c_str());
         else Log("code mod FAILED to load (error %lu): %s", err, U8(p).c_str());
         pl.mod = m;
+        gw::StartMod(m, p);
+        std::lock_guard<std::mutex> lk(g_mx);
         if (hot && m) g_plugins.push_back(pl);
     }
+    gw::Close();
     if (hot && !g_plugins.empty()) if (HANDLE t = CreateThread(nullptr, 0, WatchPlugins, nullptr, 0, nullptr)) CloseHandle(t);
     return 0;
 }
@@ -406,54 +415,70 @@ static const uint8_t kSig[] = {
     0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xec,0x28,0x04,0x00,0x00,
     0x48,0x8d,0xbc,0x24,0x80,0x00,0x00,0x00,0x49,0x89,0xcc,0x48,0x8d,0x74,0x24,0x70,0x48,0x89,0xd3,
     0x48,0x89,0x7c,0x24,0x70,0xc6,0x84,0x24,0x80,0x00 };
-// Staging5 27700264 has two readers with the same first 40 bytes. Include the
-// relative call to the pack accessor to select the one used for game data.
-static const uint8_t kSigD928[] = {
-    0x41,0x56,0x55,0x57,0x56,0x53,0x48,0x83,0xc4,0x80,0x48,0x8d,0x7c,0x24,0x70,
-    0xc6,0x44,0x24,0x70,0x00,0x48,0x89,0xce,0x48,0x89,0xd3,0x48,0x89,0x7c,0x24,
-    0x60,0x48,0xc7,0x44,0x24,0x68,0x00,0x00,0x00,0x00,0xe8,0xf3,0x85,0xff,0xff };
+static const size_t kStolen = 19;                          // the pushes and the sub rsp: position-free
+// The second form: other first instructions, and the compiler made the reader twice (the same code, for different callers),
+// so both are hooked. -1: the call's distance. Stolen: pushes, add rsp and a lea off rsp.
+static const int16_t kSig2[] = {
+    0x41,0x56,0x55,0x57,0x56,0x53,0x48,0x83,0xc4,0x80,0x48,0x8d,0x7c,0x24,0x70,0xc6,0x44,0x24,0x70,0x00,
+    0x48,0x89,0xce,0x48,0x89,0xd3,0x48,0x89,0x7c,0x24,0x60,0x48,0xc7,0x44,0x24,0x68,0x00,0x00,0x00,0x00,
+    0xe8,-1,-1,-1,-1,0x48,0x85,0xc0,0x74,0x56,0x48,0x8b,0x56,0x08,0x48,0x8b,0x0e,0x4c,0x8d,0x44,0x24,0x60 };
+static const size_t kStolen2 = 15;
 
-static uint8_t* FindReader(size_t& stolen) {
-    const bool d928 = mods::GameId() == "d92831bb5c11";
-    const auto* sig = d928 ? kSigD928 : kSig;
-    const size_t len = d928 ? sizeof kSigD928 : sizeof kSig;
-    // Whole, position-independent instructions through lea rdi,[rsp+70h] or sub rsp,428h.
-    stolen = d928 ? 15 : 19;
+struct Readers { uint8_t* fn[2] = {}; size_t count = 0, stolen = 0; };
+static bool SameBytes(const uint8_t* at, const int16_t* sig, size_t n) {
+    for (size_t i = 0; i < n; i++) if (sig[i] >= 0 && at[i] != sig[i]) return false;
+    return true;
+}
+// `n` bytes of the program's code at `rva`, or null when they do not all lie in it.
+static uint8_t* CodeAt(uint32_t rva, size_t n) {
     auto base = (uint8_t*)GetModuleHandleW(nullptr);
-    auto dos = (IMAGE_DOS_HEADER*)base;
-    auto nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+    auto nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
     auto sec = IMAGE_FIRST_SECTION(nt);
-    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
-        if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
-        uint8_t* s = base + sec->VirtualAddress;
-        size_t n = sec->Misc.VirtualSize;
-        for (size_t j = 0; j + len <= n; j++)
-            if (s[j] == sig[0] && !memcmp(s + j, sig, len)) return s + j;
-    }
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++)
+        if ((sec->Characteristics & IMAGE_SCN_MEM_EXECUTE) && rva >= sec->VirtualAddress &&
+            (uint64_t)rva - sec->VirtualAddress + n <= sec->Misc.VirtualSize) return base + rva;
     return nullptr;
+}
+// The game's file reader, where the list for this build says: one, or two that are the same code (both or none: one of them
+// alone would leave files unread by the mods). The bytes there must be the reader's, their first ones are moved to the
+// trampoline. Nothing is searched for. count 0: no list, no row, or other code at the listed place.
+static Readers ListedReaders() {
+    Readers r;
+    uint32_t at = 0, other = 0;
+    if (numbers::Get("file.read", at)) {
+        uint8_t* fn = CodeAt(at, sizeof kSig);
+        if (fn && !memcmp(fn, kSig, sizeof kSig)) { r.fn[0] = fn; r.count = 1; r.stolen = kStolen; }
+    } else if (numbers::Get("file.read_a", at) && numbers::Get("file.read_b", other) && at != other) {
+        uint8_t* a = CodeAt(at, std::size(kSig2));
+        uint8_t* b = CodeAt(other, std::size(kSig2));
+        if (a && b && SameBytes(a, kSig2, std::size(kSig2)) && SameBytes(b, kSig2, std::size(kSig2))) {
+            r.fn[0] = a; r.fn[1] = b; r.count = 2; r.stolen = kStolen2;
+        }
+    }
+    return r;
 }
 
 static void WriteAbsJmp(uint8_t* at, const void* to) {
     at[0] = 0xFF; at[1] = 0x25; *(uint32_t*)(at + 2) = 0; *(const void**)(at + 6) = to;
 }
 
-static bool Install() {
-    size_t stolen;
-    uint8_t* fn = FindReader(stolen);
-    if (!fn) { Log("the game's file reader was not found: this build of the game is not supported, no overrides"); return false; }
+static bool Install(const Readers& r) {
     auto tramp = (uint8_t*)VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tramp) return false;
-    memcpy(tramp, fn, stolen);
-    WriteAbsJmp(tramp + stolen, fn + stolen);
+    memcpy(tramp, r.fn[0], r.stolen);                      // two readers are the same code: the first one's body serves both
+    WriteAbsJmp(tramp + r.stolen, r.fn[0] + r.stolen);
     g_orig = (ReadFn)tramp;
-    DWORD old;
-    VirtualProtect(fn, stolen, PAGE_EXECUTE_READWRITE, &old);
-    WriteAbsJmp(fn, (void*)&HkRead);
-    for (size_t i = 14; i < stolen; i++) fn[i] = 0x90;
-    VirtualProtect(fn, stolen, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), fn, stolen);
-    ml::LoaderWrote(fn, stolen);
-    Log("file reader hooked at dirttown.exe+0x%llx", (unsigned long long)(fn - (uint8_t*)GetModuleHandleW(nullptr)));
+    for (size_t k = 0; k < r.count; k++) {
+        uint8_t* fn = r.fn[k];
+        DWORD old;
+        VirtualProtect(fn, r.stolen, PAGE_EXECUTE_READWRITE, &old);
+        WriteAbsJmp(fn, (void*)&HkRead);
+        for (size_t i = 14; i < r.stolen; i++) fn[i] = 0x90;
+        VirtualProtect(fn, r.stolen, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), fn, r.stolen);
+        ml::LoaderWrote(fn, r.stolen);
+        Log("file reader hooked at dirttown.exe+0x%llx", (unsigned long long)(fn - (uint8_t*)GetModuleHandleW(nullptr)));
+    }
     return true;
 }
 
@@ -474,7 +499,7 @@ static LONG WINAPI CrashNote(EXCEPTION_POINTERS* ep) {
             if (k && k < MAX_PATH) { const char* b = strrchr(full, '\\'); snprintf(mod, sizeof mod, "%s", b ? b + 1 : full); }
             off -= (uintptr_t)hm;
         }
-        fprintf(g_log, "CRASH: exception 0x%08lX at %s+0x%llx (loader %s)", (unsigned long)r->ExceptionCode, mod,
+        fprintf(g_log, "CRASH: exception 0x%08lX at %s+0x%llx (loader %s, " OWN_NAME " " OWN_VERSION ")", (unsigned long)r->ExceptionCode, mod,
                 (unsigned long long)off, LOADER_VERSION);
         if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2)
             fprintf(g_log, ", %s address 0x%llx", r->ExceptionInformation[0] == 1 ? "writing" : "reading",
@@ -487,26 +512,39 @@ static LONG WINAPI CrashNote(EXCEPTION_POINTERS* ep) {
 
 // The first game reads can precede any background worker. Keep the synchronous
 // discovery barrier and move notifications and native loads out of that path.
-static void PrepareGame() {
+static void FindGame() {
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     g_game = fs::path(exe).parent_path();
     std::error_code ec;
     fs::create_directories(g_game / "mods", ec);
+}
+
+static bool g_attaching = false;                           // inside DllMain: a thread that starts now waits for its end
+
+static void PrepareGame() {
+    FindGame();
     g_log = _wfopen((g_game / "mods" / "modloader.log").c_str(), L"w");
+    Log("%s", OWN_NAME " " OWN_VERSION ", built on veilednet's Dirt Town Mod Loader " LOADER_VERSION);
     Log("Dirt Town Mod Loader %s | %s", LOADER_VERSION, kVersionMark);
+    places_service::Start((uint8_t*)GetModuleHandleW(nullptr), (g_game / "groundwork" / "places").c_str(), Log);
+    // The list for this build and the file reader in it are all the loader cannot do without. Without them it steps back
+    // whole, before it reads or writes anything of the mods: the game starts as if there were no loader.
+    const Readers readers = ListedReaders();
+    if (!readers.count) { mods::SetLoaderVersion(LOADER_VERSION); Log("mods wait for this game version"); return; }
     cfg::ReadOptions(g_game);
-    mods::Prepare(g_game, LOADER_VERSION, Log);
-    kit::LoadMods(g_game, g_over, Log);
+    mods::Prepare(g_game, LOADER_VERSION, Log, !g_attaching);
+    kit::LoadMods(g_game, g_over, Log, places_service::Holds, kit::RunsPlugins());
     cfg::Init(g_game.c_str(), Log);
     CollectPlugins();
     InstallSites();
-    if (!g_over.empty()) Install();
+    if (!g_over.empty()) Install(readers);
     const auto& opt = cfg::Features();
     const bool runtime = !g_dlls.empty() || opt.spawner || opt.luau || opt.developer;
     Log("Plan: %zu override paths, %zu native plugins, spawner %s, extended Luau %s, developer tools %s",
         g_over.size(), g_dlls.size(), opt.spawner ? "on" : "off", opt.luau ? "on" : "off", opt.developer ? "on" : "off");
     ml::Init((uint8_t*)GetModuleHandleW(nullptr), Log);
+    gw::Init(Log);
     ml::SetSite(false, 0, 0, 0, 0);
     if (runtime) {
         g_prevFilter = SetUnhandledExceptionFilter(CrashNote);
@@ -526,11 +564,18 @@ static void PrepareGame() {
     }
 }
 
-BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
-    if (why != DLL_PROCESS_ATTACH) return TRUE;
-    DisableThreadLibraryCalls(h);
+static void PrepareGameSafely() {
     try { PrepareGame(); }
     catch (const std::exception& e) { Log("Loader startup stopped: %s", e.what()); }
     catch (...) { Log("Loader startup stopped unexpectedly"); }
+}
+
+BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID reserved) {
+    if (why != DLL_PROCESS_ATTACH) return TRUE;
+    g_attaching = true;
+    DisableThreadLibraryCalls(h);
+    (void)reserved;
+    PrepareGameSafely();
+    g_attaching = false;
     return TRUE;
 }

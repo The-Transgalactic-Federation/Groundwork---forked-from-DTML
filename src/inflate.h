@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // Raw DEFLATE (RFC 1951), after zlib's puff.c: data.pack entries (kit.cpp) and zip mods (mod_dirs.cpp).
 #pragma once
 #include <cstdint>
@@ -7,6 +8,7 @@
 namespace dtz {
 struct Inflate {
     const uint8_t* in; size_t n, pos = 0; uint64_t buf = 0; int cnt = 0; bool bad = false; std::string out;
+    size_t max = SIZE_MAX; // more than this is damage: a small file could fill the memory
     struct Huff { short count[16]; short sym[320]; };
     int Bits(int need) {
         while (cnt < need) { if (pos >= n) { bad = true; return 0; } buf |= uint64_t(in[pos++]) << cnt; cnt += 8; }
@@ -42,7 +44,7 @@ struct Inflate {
         for (;;) {
             int s = Decode(lc);
             if (s < 0 || bad) return false;
-            if (s < 256) { out += char(s); continue; }
+            if (s < 256) { if (out.size() >= max) return false; out += char(s); continue; }
             if (s == 256) return true;
             s -= 257;
             if (s >= 29) return false;
@@ -50,7 +52,7 @@ struct Inflate {
             int d = Decode(dc);
             if (d < 0 || d >= 30) return false;
             size_t dist = size_t(db[d] + Bits(de[d]));
-            if (bad || dist > out.size()) return false;
+            if (bad || dist > out.size() || size_t(len) > max - out.size()) return false;
             size_t from = out.size() - dist;
             for (int i = 0; i < len; i++) out += out[from + i];
         }
@@ -64,7 +66,7 @@ struct Inflate {
                 if (pos + 4 > n) return false;
                 unsigned len = in[pos] | (in[pos + 1] << 8), nlen = in[pos + 2] | (in[pos + 3] << 8);
                 pos += 4;
-                if (len != (~nlen & 0xFFFF) || pos + len > n) return false;
+                if (len != (~nlen & 0xFFFF) || pos + len > n || len > max - out.size()) return false;
                 out.append((const char*)in + pos, len); pos += len;
             } else if (type == 1) {
                 static Huff lc, dc; static bool made = false;

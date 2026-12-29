@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // The F10 spawner's deliveries through the game's own order, send-back and owned list (see kit_bring.cpp).
 #pragma once
 #include <cstddef>
@@ -10,12 +11,15 @@ namespace kit::bring {
 using LogFn = void (*)(const char*, ...);
 // a game build with its own mods (kit.cpp PatchLight; id = its build id): the same, from that build's table, plus the
 // station's order and catalog for the spawner. false = not this build or its routines are not what was expected
-bool InitPosition(std::uint8_t* ib, const char* id);
+bool InitPosition();
 bool InitLight(std::uint8_t* ib, const char* id, LogFn log);
 // the station's order of a catalog row (flags: 1 bring to me, 0x10001 at the station), as the kit's F6 menu sends it
 bool Order(std::uintptr_t site, const char* row, std::uint32_t flags);
-// the station's catalog: rows of 0x20 bytes (name, display name, lower-case name, type: 0x100 machine, 0x101
-// attachment, 0x102 trailer); the first *stock are the game's own, the rest its mods' items. Returns the count
+// the station's catalog: rows of Shape().size bytes (first the id, at .shown the display name, at .kind and .sold the two
+// bytes of the type: 0x100 machine, 0x101 attachment, 0x102 trailer); the first *stock are the game's own, the rest its
+// mods' items. Returns the count
+struct RowShape { std::uint32_t size, shown, kind, sold; };
+RowShape Shape();
 std::uint32_t Catalog(const std::uint8_t** rows, std::uint32_t* stock);
 // once per game tick (after the springs): finishes a delivery made while seated
 void Tick(std::uintptr_t site);
@@ -26,7 +30,7 @@ int Deliver(std::uintptr_t site, const char* row, bool station, char* out, std::
 bool Limit(std::uintptr_t site, int* count, int* max, double* fee);   // vehicles on the site, the most, the next one's price
 // where you are: the driven machine's position (driven = that machine) or the figure's on foot (driven = 0)
 bool Where(std::uintptr_t site, double& x, double& z, std::uintptr_t& driven);
-bool FigureCentre(std::uintptr_t figure, double xyz[3]);   // a person on foot: the game's own routine for its centre
+bool FigureCentre(std::uintptr_t figure, double xyz[3]);   // a person on foot: where the figure stands
 // how many machines the site has (UINT64_MAX when this cannot tell): the spawner counts before and after an order
 std::uint64_t Machines(std::uintptr_t site);
 // the names of the site's machines, "\n" after each (the spawner's self-test); false when this cannot tell

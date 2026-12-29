@@ -1,0 +1,4 @@
+# The loader refuses a list whose lines do not end with a bare line feed.
+groundwork/places/*.txt text eol=lf
+*.bat text eol=crlf
+*.jpg binary

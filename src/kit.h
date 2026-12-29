@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // Loader manifest files, optional data edits and supported game events.
 #pragma once
 #include <filesystem>
@@ -14,8 +15,14 @@ struct Manifest {
 };
 std::string Inspect(const std::filesystem::path& dir, Manifest& manifest);
 
-// Resolve both override layouts in dependency order, then compose edits.
-void LoadMods(const std::filesystem::path& game, std::map<std::string, std::string>& over, LogFn log);
+// Resolve both override layouts in dependency order, then compose edits. A [[site_edit]] may say what it needs, needs_mod
+// (a mod's folder) and needs_places (names of places): without them its else_find/else_replace is applied instead, or
+// nothing when it has none, so that a save never names what no part of a mod can bring. `holds` says whether a place is
+// there; `plugins` whether this build of the game gets the mods' DLLs (a needed mod with a DLL is not there without).
+void LoadMods(const std::filesystem::path& game, std::map<std::string, std::string>& over, LogFn log,
+              bool (*holds)(const char*) = nullptr, bool plugins = false);
+// Whether PatchGame will know this build of the game, so that the mods' DLLs are loaded.
+bool RunsPlugins();
 
 struct SpawnerReplacement { std::string display, mod; };
 // A staging machine override can supply a label for its existing F10 row.

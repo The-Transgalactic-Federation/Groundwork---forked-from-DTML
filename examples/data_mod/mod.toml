@@ -1,4 +1,5 @@
-# A tiny data mod for the Dirt Town Mod Loader.
+# Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
+# A tiny data mod for Groundwork.
 # Every file next to this mod.toml is handed to the game in place of the game's file with the same path:
 #   ui/machines/dozer.jpg   -> the game's ui/machines/dozer.jpg (the dozer's picture)
 # README.md and this file are never served as game files.

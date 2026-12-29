@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // The loader's spawner (F10): every machine, attachment and trailer the game can order, the mods' ones first and the game's own folded under a bar,
 // on a sheet of the game's paper. It is drawn in the game's own ImGui frame with the game's own fonts (Roboto,
 // Courier Prime) and the game's palette, so it reads as one of the game's pages, the same look as the trainer.
@@ -14,6 +15,7 @@
 #include "net.h"
 #include "kit_bring.h"
 #include "ml_api.h"
+#include "groundwork.h"
 #include "mod_config.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -34,10 +36,10 @@ static_assert(offsetof(ImGuiContext, IO) == 0x30 && offsetof(ImGuiContext, Curre
 
 namespace kit::spawner {
 namespace {
-// ---- the game build's ImGui (9b728dc85f75; InitLight sets another build's)
-uint32_t kGImGui = 0x27AF508;                            // ImGuiContext* GImGui
-uint32_t kAllocFn = 0x1B687B8, kFreeFn = 0x1B687B0, kAllocUser = 0x27AF580;
-uint32_t kSetNextSize = 0x17DC7D0, kCreateCtx = 0x182EA0E;
+// ---- the game build's ImGui, out of its list (InitLight)
+uint32_t kGImGui = 0;                                    // ImGuiContext* GImGui
+uint32_t kAllocFn = 0, kFreeFn = 0, kAllocUser = 0;
+uint32_t kSetNextSize = 0, kCreateCtx = 0;
 bool g_light = false;                                    // the light hooks (a game build with its own mods)
 bool g_lightSheet = false;                               // and the sheet works there (kit::bring::InitLight)
 
@@ -58,7 +60,7 @@ bool Bytes(uint32_t at, const char* hex) {           // hex with ".." for a byte
 }
 uint32_t Rip(uint32_t at, uint32_t dispAt, uint32_t next) { return next + *(int32_t*)(g_ib + dispAt) + 0 * at; }
 
-// ---- the trainer's look (mods/internal/src/ui.cpp), on the game's context
+// ---- the paper look, on the game's context
 ImFont *fBlack, *fBold, *fLabel, *fMono, *fMonoBold;
 float g_k = 1.0f;                                      // sheet size (1 at 1080p)
 constexpr float kTitle = 27.0f, kSection = 17.5f, kLabel = 17.0f, kCaps = 13.5f, kSmall = 13.0f, kMono = 15.5f;
@@ -814,6 +816,7 @@ ImGuiErrorRecoveryState g_stackWas;
 
 void FrameImpl(std::uintptr_t site) {
     static bool last = false;
+    gw::Watch(site);                                       // also while the game stands still and has no steps
     bool fg = OurWindow();
     if (g_lightSheet) {
         auto key = cfg::Key("mod_loader", "spawner menu");
@@ -822,7 +825,7 @@ void FrameImpl(std::uintptr_t site) {
         bool down = fg && cfg::Held(key, false, &tapped);
         // A short key tap can begin and end between two renders.
         auto ctx = *(ImGuiContext**)(g_ib + kGImGui);
-        if (fg && ctx && ctx->WithinFrameScope && !strcmp(g_keyName,"F10")){
+        if (fg && ctx && ctx->WithinFrameScope && !strcmp(g_keyName,"F10") && !cfg::KeysAsleep()){
             ImGui::SetCurrentContext(ctx);
             auto& io=ImGui::GetIO();
             if(!io.WantTextInput && !io.KeyMods) tapped |= ImGui::IsKeyPressed(ImGuiKey_F10,false);

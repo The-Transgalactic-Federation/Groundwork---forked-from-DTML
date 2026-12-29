@@ -1,0 +1,293 @@
+places 1 6B21D6D7022E9000020B7B75 a6b08be93651 27427751
+site.gens field 158B8 F836E3 F6077C5813F83DBB
+site.seat_gen field 158B4 D65273 3B630B586DAC72FD
+site.control field 157F0 D33266 FDFAB18638DDDD0F
+site.seat field 157EC 98DECA 2EF5157670EBA629
+site.machines field 153F0 10F70E1 215B2CC0F9EBA729
+world.size_rule func 763670 763670 F4E850D4DD2655A2
+world.rule_call.grow code 763BA8 763BA8 9939CBCC4D7DFF66
+world.rule_call.menu off
+world.rule_call.drive off
+world.rule_call.play off
+world.rule_call.load off
+mem.new func 1CE5A00 1CE5A00 10EC17C873CEECF4
+set.unlink func 1CD65B0 1CD65B0 71798B876650686D
+site.owned field 11170 97B098 7B6DDB5AB8D7C3CB
+site.credits field 111D0 D75366 76009A77781828B9
+site.company off
+company.owned off
+company.credits off
+ui.translate off
+imgui.context data 229E6E8 1892F73 AA2D411208BAA1DD
+catalog.rows func 5509F0 5509F0 A003C80CBD59A261
+fee.delivery off
+site.hosted field 16058 D6525F 324832567036A1D2
+deliver.refusal off
+deliver.charge func D75350 D75350 5BB322BBB353EF8A
+order.take func D8CA20 D8CA20 FCBE4523F2BCC163
+site.order_busy field 11158 D8CA3B FAFE818F89D9997C
+site.order off
+order.busy off
+vehicles.count off
+machine.name_of func D6B870 D6B870 FA1AC1F907CE1314
+site.machine_owners field 15B68 11325A4 64E6760D484A1041
+string.destroy func 1C9D6F0 1C9D6F0 416BE1D8C2CD2A06
+machine.build func 10F43B0 10F43B0 A629D0EE940B3FA9
+machine.set_owner off
+machine.remove func 10F70B0 10F70B0 18D24E01D4ED9BDC
+machine.no_send_back_asked func 10DC580 10DC580 C04A86CBFE065D36
+site.machines.count off
+site.machines.end field 153F8 D3328C E94B1B4E8DFCA167
+site.walkers field 12290 D332A8 474E8D76AB63FBF1
+walkers.cur field 10 D1DE43 7D9B0FF7795F5AD6
+walkers.finish field 30 D1DE47 0ACAE10BF8FEE130
+site.tick field 17144 D3D2DB 76EEA1ADBB99DE92
+mods.machine_find func D32470 D32470 0AC5D0090A0CF7A4
+machine.def field 1970 1B890E5 AEB3B552E8E7BB83
+machine.grade_hold field 5BC D49CAC C9A78318683606FF
+ground.read_cell func 8FA430 8FA430 110B283856C10DCF
+world.ground field 39D0 114314B F8C775DFCA96E8E4
+imgui.next_window_size func 188D950 188D950 E1FF0B6DE2D8EFA4
+site.physics field 4A90 12467C4 D153B5D180971F4B
+station.nearest func D69160 D69160 6B09274A616CCC87
+player.on_foot func D332C0 D332C0 B2E1185A2A9F6DBC
+player.heading field 1130 DE3767 3BA2F24D42C95CFC
+site.replay field 1605A D34325 2662B4873EE99041
+machine.engine off
+machine.remote field A0 2E5419 7823D2B812C3B404
+machine.values field 1A50 1D85C7 1E29A3E95B051040
+def.control_rows off
+def.control_size off
+def.control_value off
+site.tasks field 5F88 E9A5A3 23BB33159B55BD98
+site.columns field 3A6C D36609 2512B43F18900C75
+site.rows field 3A70 D36615 2E3805E66AB95C82
+site.cell field 3A7C D365D2 53B56B9B9995C0AE
+site.origin_x field 3A8C D365FE CE1F0AC17FDB7167
+site.origin_z field 3A90 D365EB 79A89B145A8D1900
+site.progress off
+progress.figures off
+machine.wheel_place_read code 1195011 1195011 A7E9BD375C83CB6F
+machine.wheel_places field F8 1195017 E6244DC60FA31D3F
+machine.wheel_places.xyz_read code 1195011 1195011 14D33CC1AC8C55C1
+machine.wheel_places.xyz field 40 1195029 E208213992B1B04D
+machine.wheel_places.count off
+machine.wheel_places.end field 100 116FD6F A2093473F7E29221
+breaker.tick_call off
+breaker.forces_call off
+breaker.breaking_call off
+breaker.dust_call off
+breaker.sound_call off
+world.reset off
+breaker.in_list off
+game.settings off
+settings.hammer_toggle off
+site.no_toggle off
+breaker.list_forces off
+breaker.list_dust_1 off
+breaker.list_dust_2 off
+breaker.list_dust_3 off
+breaker.list_sound_1 off
+breaker.list_sound_2 off
+breaker.list_sound_3 off
+breaker.list_blow off
+site.excavators off
+breaker.gate_kind code 54F800 54F800 99AA9013A9C65633
+breaker.gate_pin code 2E545D 2E545D 3A0ADF67785F9740
+breaker.gate_take code 2E56D0 2E56D0 1C77EDEFB2B45661
+breaker.gate_near code 2E588B 2E588B 28ED6918C7E56E92
+breaker.gate_why off
+def.has_coupler field 6A8 54F712 DD8D2F3933815CA3
+def.hammer field B10 2E5460 4D7B4094503C82BB
+def.blow_rate field 11C0 2CEFF7 B892BF333B8659CE
+tool.def field 1000 2E56CC 10B4F856FA10E08B
+tool.slot field B8 2C5F29 F7AD071A2320EFA8
+tool.blows_seen off
+item.def field 60 54F60C C8669FBBF41C28A2
+machine.engine2 off
+machine.coupler field 1180 1D85FB 4FFD2155D8F2D416
+coupler.machine field 3D8 2E5413 E9242CC9F7C60137
+breaker.blow func 2C5F00 2C5F00 85219D4DD9DFB856
+exc.pinned field 1000 2C5F0B F5701BC58E5D85BA
+exc.remote off
+exc.lever field 1839 2CEF96 ADD050826205C475
+exc.hammering field 183A 2C5F3F 88FB61988EB2B44C
+exc.hold field 183C 2CF218 85163A99E1FFD42F
+exc.toggle_set off
+exc.toggled field 1841 2CEF72 5FAAE0EFBB397993
+exc.held field 1842 2CEF79 750D0A1493D045AE
+exc.blows field 1848 2C5FB6 8C7EEC864176554E
+exc.contact field 1850 2CEF9E 36A88ACCDEDC1184
+exc.refused off
+breaker.lever_hold off
+breaker.lever_back off
+breaker.lever_start data 1D4BD34 2CEF8A 711C04AFEB2965C9
+breaker.slowest data 1D4BF90 2CEFE7 728B17A24809BA0A
+panel.body func 136DD30 136DD30 FA24D6B28A4D5420
+panel.measure_call code 137803E 137803E F91C132189A33189
+panel.draw_call code 13788CD 13788CD 3557A8776D89D4A2
+panel.other_read code 136DD92 136DD92 A7371B0E79DF7186
+panel.row func 136D2B0 136D2B0 AE2BF7C52E642C87
+panel.row2 func 136D2B0 136D2B0 08DFC059CC0162AF
+panel.rows field C8 136F01F F9472F5C9EA86AC3
+panel.machine field B8 136E9B3 49BDF91463238126
+panel.site field 8 136E9C6 E699628B03587B61
+ground.at func D36B40 D36B40 CED5312B2DC9225A
+site.tolerance field 11634 1311BDD 81C32B1BBAA1220B
+site.grade off
+site.first_walker field 15320 9D6E08 67C48A1925287FBA
+machine.hold_offset field 5D8 12D8033 729D03B5BCB3A91F
+grade.machine_hold func D49120 D49120 8B2B68D85EA695A0
+grade.machine_area func D48F70 D48F70 88C6B54E9B22CCF3
+machine.v_tool_point field 278 D48FAA C71799AE83A7FCF7
+grade.machine_height func D49080 D49080 E110F94311E8A361
+grade.stick_height func D48EC0 D48EC0 560FC42B0EEDEE1D
+grade.nearest func 559730 559730 216F0C2E1A286D05
+cab.draw func 12D7730 12D7730 353D5298AA8D46D6
+cab.draw_call code 94437A 94437A E16BC85E713D62FD
+cab.draw_check code 12D758B 12D758B C68F87D3FEE6B3EC
+camera.update func 9501A0 9501A0 94809F2B050360E1
+camera.update_check code 12D761D 12D761D 932822C4CBBE92DE
+catalog.stock_at code 550B72 550B72 DF9734F7F5918FA5
+deliver.last field 13 D62CF9 3384A39567423A8D
+draw.item func 3C2130 3C2130 FC570D9F2814F6C6
+hud.draw func 950740 950740 C765076AC72E7755
+hud.late func D61900 D61900 E692C81FE165F1C2
+imgui.add_text func 1902670 1902670 DCAFB62ADD1D3D5A
+imgui.alloc_fn data 1D0D658 187BF5E 91FB67F6C1FFA01E
+imgui.alloc_user data 229E760 187A8AB 10612C9B21E51E2D
+imgui.create_context_call code 18DFB8E 18DFB8E 1D213552553722FA
+imgui.free_fn data 1D0D650 187B029 471D3B7673AA3EB1
+input.mouse_slot off
+input.mouse_test code 9808C0 9808C0 7A03815F57ABE18E
+machine.find_mine func D71D60 D71D60 D6531BCBD8FEDC41
+machine.footprint func D676A0 D676A0 093A32D44EA00C06
+footprint.list field 18 D67775 A3FAC4A19B11A53B
+machine.mine_ok func D70460 D70460 C121A42CDD4063EE
+machine.not_other func D63980 D63980 1970F6E62A3B27AF
+machine.pos_slot_at field F0 D67986 0E856718490EE8B3
+machine.put_down func D785F0 D785F0 47DA6906BE4B3852
+machine.name field 8 D78752 856BD5639F4A47FC
+machine.rotation func 1B99EA0 1B99EA0 6CA9F276731E5E5E
+machine.send_back func 1102420 1102420 237A9A63CC62516B
+machine.send_back_one off
+machine.spawn func 10F0660 10F0660 0FEDD1CDE913F45F
+mem.free func 1CE59A0 1CE59A0 A8F37169D1E466A2
+menu.foot_call code 133BFBF 133BFBF 647959BDEA633CC3
+menu.foot_lea code 133BEEC 133BEEC 30CE2D3440F01B52
+place.at func FD33E0 FD33E0 0DF1E2D497585896
+place.ground func D36C10 D36C10 24CFF3A416123C9A
+place.pick_a code D768F5 D768F5 52F91BA6F9F4CC11
+place.pick_b code D7692A D7692A B02E1E62F022009E
+place.ring func D68EF0 D68EF0 2A835BC03F52764F
+set.find func 138A480 138A480 0333605DD30FBB0B
+site.reach field 13580 D6A549 EAEB4CDEF0989F0D
+site.springs func D558F0 D558F0 32060E2A96F1FB03
+site.springs_call_1 code FDC264 FDC264 0F33D6B4D795D1CB
+site.springs_call_2 code FDE899 FDE899 1C904E5FBABCAD54
+site.state field 15B50 D630E4 EC0349AE645CFB51
+station.beside func D696A0 D696A0 90793EF629FA3407
+unlock.insert func D2AF50 D2AF50 B6FE8FCDD719FC4D
+unlock.insert_call code D6E09A D6E09A 5B89CE50B732DC8E
+unlock.own_row code D6DF90 D6DF90 F110AEDB5911BB17
+unlock.own_view off
+camera.update_call code 983917 983917 67D0611C34B81400
+hud.draw_call code 98A0DB 98A0DB F0B914554634CF42
+hud.late_call code 983FAB 983FAB 3D4E9B3905AE656A
+unlock.locate off
+unlock.node_insert off
+file.read func 13F8FC0 13F8FC0 F23D60D1C4C70BB3
+file.read_a off
+file.read_b off
+site.temperature field 814 FDEE2F 35F97313C976D0FD
+site.rain field 868 FDEE41 C1B4D168260AE0F9
+site.snowfall field 80C FDEE53 ACF8F233D491E116
+site.wetness field 86C FDEE65 DFE41410CD0EBA46
+site.season field 88C FDEE6C 4B35532BA23E377C
+site.falling field 95C D52F33 380F49436371D322
+site.weather off
+site.snow_state off
+weather.rain off
+weather.wetness off
+weather.season off
+weather.falling off
+snow.fall off
+machine.ask_height field 1C98 1BF3A3 E1EA37283AA11CB9
+jobs.claim func E9A580 E9A580 0AEFA3468B7A1AFF
+machine.ask_material field 2440 1BD70C B65CC7D9E95C934B
+machine.ask_material_name field 2420 1BD757 DDCD16A3D2EB45EE
+site.task_done field 24E8 E9A5C3 00924DAF10D0B3DF
+progress.done_ticks off
+site.task_states field 164B8 EBF95C 66E0ABB339212981
+task_state.progress field 4 3F5CDB 19EBDF8846210C14
+task_state.size field A0 EBF991 7990EC0DC6DD3D60
+task_done.size field 14 EBF98D 14D1C69CA9DD2D56
+task_done.done field 4 3FA9FA 7BD0D4B8E79E3C6C
+task_done.claim_clears field 8 3FA9E9 271391934B8AFEC6
+task_claim.done field 4 E9A612 6A41865D9D6472FE
+task_claim.size field C E9A642 43E6999509F750EC
+task.size field 1E0 EBD023 3A95E145CC118835
+lua.sandbox func 197D6F0 197D6F0 F09589BE6E40EB5B
+lua.sandbox_call code 3FE010 3FE010 A9A0E9B298072DAF
+lua.callbacks func 196C8D0 196C8D0 0A35729675B3233F
+ground.set_cell func 913E70 913E70 1C82F228339F03D2
+ground.set_water func 914840 914840 F57838BD804A7F3C
+water.depths field 1E0 914AC9 5759BB46EBA07EA6
+water.changes field 210 914854 F5F99FC1AED24967
+water.buckets field 1F8 91487C 6AC36E867BD8A160
+water.bucket_count field 200 91486D 933D1744FEE89916
+water.map off
+water.map_count off
+water.values off
+water.find off
+machine.spawn_beside func D65120 D65120 6B79AC6274C16C2F
+lua.gettop func 1965C50 1965C50 7B6DC39349EBA6A5
+lua.settop func 1968B00 1968B00 087FF3A375B4A42A
+lua.type func 1965F30 1965F30 8A692A7CAFFDF813
+lua.typename func 1965F90 1965F90 B016ADC594B5C273
+lua.pushvalue func 1968C90 1968C90 ACF0EF2A2381C655
+lua.pushnil func 1968650 1968650 A15E4E9E7EA3A0AB
+lua.pushnumber func 1968DC0 1968DC0 F32F1C3D1227B46B
+lua.pushinteger func 19686F0 19686F0 2E3B6DDF272FF01B
+lua.pushboolean func 1969330 1969330 4AA5F4210D9656ED
+lua.pushstring func 196A980 196A980 08529E9C229AEA2F
+lua.pushlstring func 1969040 1969040 9F28952E32F58124
+lua.pushvector func 1968F50 1968F50 61B0BAA93CC807D5
+lua.pushcclosurek func 1969160 1969160 727F2AAE46EE5477
+lua.createtable func 1969A70 1969A70 BAB1FC9DAD027B26
+lua.getfield func 19694E0 19694E0 4B7680A111BF3A0F
+lua.setfield func 19674D0 19674D0 1B0A884DC0D1865E
+lua.rawget func 1967250 1967250 3B1E9BFDC92F00FE
+lua.rawset func 1967670 1967670 34F9CF1E4487828B
+lua.toboolean func 19666A0 19666A0 F8081C30850F9C15
+lua.checknumber func 196D120 196D120 2A6E55BE0F09A9AD
+lua.checkinteger func 196D260 196D260 AB1F189D005F8B3B
+lua.checklstring func 196D070 196D070 5B8FA69830D465A5
+lua.checktype func 196D010 196D010 5BF17CF2D8EE7D24
+lua.checkany func 196D040 196D040 32F7C66C75B34B7B
+lua.tolstring func 196E160 196E160 2B22588BA464AB86
+lua.error func 196CB40 196CB40 D6518D1450114439
+task.x field 140 3F608A 94B1C389998A1166
+task.z field 144 3F6082 FC95F4B6D80CAC3D
+task.width field 14C 3F679B 8A29C0F424720A5A
+task.length field 150 3F67C7 E0885D42B31620DA
+task.yaw field 154 3F675B 3DF8809A1559D091
+task.name field 8 7B9991 15B356C4A4EF47DA
+task.sheet field 28 7B99E6 8A86F28D157037DC
+task.material field 88 7B9CBD BFE839B1013193CA
+cell.layers field 10 D50FFB 7E1D6C58AA5B5ABD
+cell.materials field C D5100C 4AB929CDAEC73AA4
+build_order.kind field 8 10F2A37 5E0FC564A017BC75
+build_order.name field 38 10F06FF 67CF1FBE3825A1E4
+build_order.x field 28 10F2A33 6C18CCB21857F231
+build_order.z field 2C 10F2A4B 172ED2503CBFF836
+figure.pos field 10E0 106A476 553C75A9E2EF01DA
+catalog.sold field 19 D620C6 8D2E158D6CEA6AC8
+catalog.kind field 18 D620CD DC983A0E242838E5
+catalog.shown field 8 D643E4 2F4190C087CDD427
+build_order.origin field 70 10F1EA4 4A01648C8FCE5418
+order_request.flags field 40 D8CABE E4D2001660077E10
+order_request.machine field 48 D8CADF 3AD027B9D7E2C48A
+order_request.tool field 20 D8CC08 5DDA02F3D41811C0
+catalog.row_size field 20 D62085 C4ED849D18F58744
+end 291

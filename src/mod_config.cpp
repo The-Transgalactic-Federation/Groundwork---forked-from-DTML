@@ -1,3 +1,4 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // <game>\mod_configs\*.ini: settings players change in Notepad (see mod_config.h).
 //
 // The loader's own file is in g_files below; every other file is declared at start by the mod it is for (the
@@ -10,9 +11,13 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include "mod_config.h"
 #include "mod_dirs.h"
 
@@ -51,6 +56,7 @@ std::vector<FileDef> g_files = {
         { "modder mode", "false", "Enable the inspector and developer tools. Restart required." },
         { "inspector key", "Ctrl+F6", "Inspector shortcut in modder mode." },
         { "hot reload", "false", "Reload compatible plugin DLLs in modder mode. Restart required." },
+        { "keep between starts", "true", "Do not work out again what has not changed since the last start. false: every start reads and checks everything. Restart required." },
         { "test mod", "", "Developer only. One folder ID allowed to ignore a game version mismatch. Blank disables testing." },
     } },
 };
@@ -233,7 +239,7 @@ void Init(const wchar_t* gameDir, LogFn log) {
         if (!fs::exists(p, ec)) {
             FILE* f = _wfopen(p.c_str(), L"wb");
             if (!f) { Log("mod_configs: cannot write %s.ini", d.file.c_str()); continue; }
-            if (d.file == "mod_loader") fprintf(f, "# Dirt Town Mod Loader 4\n# Restart the game after changing features.\n");
+            if (d.file == "mod_loader") fprintf(f, "# Groundwork\n# Restart the game after changing features.\n");
             else fprintf(f, "# %s\n%s", d.title.c_str(), AnyKey(d) ? kKeyHelp : "# Change a value and save.\n");
             for (auto& e : d.entries) {
                 std::string v = e.def;
@@ -251,7 +257,7 @@ void Init(const wchar_t* gameDir, LogFn log) {
         FILE* f = _wfopen(p.c_str(), L"ab");
         if (!f) continue;
         if (d.file == "mod_loader" && !have.count("spawner"))
-            fprintf(f, "\n# Dirt Town Mod Loader 4 - restart after changing features.\n"
+            fprintf(f, "\n# Groundwork - restart after changing features.\n"
                        "# Ignore older notes on version trials, machine limits and tailgate controls.\n"
                        "# Pinned mods wait for a compatible build. Hot reload requires modder mode.\n");
         for (auto* e : missing) WriteEntry(f, *e, e->def.c_str());
@@ -282,30 +288,71 @@ void Declare(const char* file, const char* title, const std::vector<Setting>& en
     }
 }
 
+// where the value of `name` stands in the file's text: [from, to), without the spaces around it and without a note. The last
+// line of that name, as ReadInto takes it. false: no such line
+static bool FindValue(const std::string& text, const std::string& want, size_t& from, size_t& to) {
+    bool found = false;
+    size_t at = text.compare(0, 3, "\xEF\xBB\xBF") ? 0 : 3;
+    while (at < text.size()) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        const std::string line = text.substr(at, nl - at), t = Trim(line);
+        const size_t eq = line.find('=');
+        if (!t.empty() && t[0] != '#' && t[0] != ';' && t[0] != '[' && t[0] != '=' && eq != std::string::npos &&
+            NameKey(line.substr(0, eq)) == want) {
+            size_t a = eq + 1, b = std::min(line.find('#', a), line.size());
+            while (b > a && strchr(" \t\r", line[b - 1])) b--;
+            while (a < b && strchr(" \t", line[a])) a++;
+            if (a == b && a < line.size() && line[a] == ' ') a = ++b;   // "a = # note": the new value goes after the first space
+            from = at + a; to = at + b;
+            found = true;
+        }
+        at = nl + 1;
+    }
+    return found;
+}
+
+// A virus scanner or search index may hold a file for a few milliseconds: try again for a quarter of a second.
+static bool ReplaceSoon(const fs::path& from, const fs::path& to) {
+    for (int i = 0; i < 26; i++) {
+        if (i) Sleep(10);
+        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+        const DWORD why = GetLastError();
+        if (why != ERROR_SHARING_VIOLATION && why != ERROR_ACCESS_DENIED) break;
+    }
+    return false;
+}
+
+static constexpr size_t kMaxIni = 4u << 20;                // no settings file is that long: such a one is left alone
+
 bool Set(const char* file, const char* name, const char* value) {
-    if (g_dir.empty()) return false;
-    fs::path p = PathOf(file);
-    std::vector<std::string> lines;
+    if (g_dir.empty() || strpbrk(value, "\r\n#")) return false;
+    static std::mutex one;                                // two writers at once would lose one of the two changes
+    std::lock_guard<std::mutex> lk(one);
+    const fs::path p = PathOf(file);
+    std::string s;
     if (FILE* f = _wfopen(p.c_str(), L"rb")) {
-        char b[1024];
-        while (fgets(b, sizeof b, f)) lines.push_back(b);
+        char b[4096]; size_t n;
+        while (s.size() <= kMaxIni && (n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n);
+        const bool bad = ferror(f) != 0 || s.size() > kMaxIni;
         fclose(f);
+        if (bad) return false;
+    } else if (errno != ENOENT) return false;             // it is there and cannot be read: never write over it
+    const std::string old = s;
+    size_t from = 0, to = 0;
+    if (FindValue(s, NameKey(name), from, to)) {
+        const bool note = to < s.size() && s[to] == '#';
+        s.replace(from, to - from, value + std::string(note ? " " : ""));
+    } else {
+        const std::string eol = s.empty() || s.find("\r\n") != std::string::npos ? "\r\n" : s.find('\n') != std::string::npos ? "\n" : "\r\n";
+        if (!s.empty() && s.back() != '\n') s += eol;
+        s += eol + name + " = " + value + eol;
     }
-    std::string want = NameKey(name);
-    bool done = false;
-    for (auto& l : lines) {
-        std::string t = Trim(l);
-        size_t eq = t.find('=');
-        if (t.empty() || t[0] == '#' || eq == std::string::npos || NameKey(t.substr(0, eq)) != want) continue;
-        l = Trim(t.substr(0, eq)) + " = " + value + "\r\n";
-        done = true;
-        break;
-    }
-    if (!done) lines.push_back(std::string("\r\n") + name + " = " + value + "\r\n");
-    FILE* f = _wfopen(p.c_str(), L"wb");
+    if (s == old) return true;
+    fs::path tmp = p; tmp += L".new";
+    FILE* f = _wfopen(tmp.c_str(), L"wb");
     if (!f) return false;
-    for (auto& l : lines) fputs(l.c_str(), f);
-    fclose(f);
+    const bool ok = fwrite(s.data(), 1, s.size(), f) == s.size();
+    if (fclose(f) || !ok || !ReplaceSoon(tmp, p)) { DeleteFileW(tmp.c_str()); return false; }
     AcquireSRWLockExclusive(&g_lock);
     g_cache.erase(Low(file));
     ReleaseSRWLockExclusive(&g_lock);
@@ -334,15 +381,43 @@ Hotkey Key(const char* file, const char* name) {
     return h;
 }
 
+// ---- keys asleep
+static std::atomic<ULONGLONG> g_sleepUntil{ 0 };          // 0 = awake
+static std::atomic<bool> g_stillDown[256];                // down at waking and not let go since
+static std::mutex g_sleepLock;
+
+static void Wake() {                                      // under g_sleepLock
+    for (int vk = 1; vk < 256; vk++) g_stillDown[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;   // also forgets taps
+    g_sleepUntil = 0;
+}
+void SleepKeys(int milliseconds) {
+    std::lock_guard<std::mutex> lk(g_sleepLock);
+    if (milliseconds > 0) g_sleepUntil = GetTickCount64() + (ULONGLONG)std::min(milliseconds, 2000);
+    else if (g_sleepUntil) Wake();
+}
+bool KeysAsleep() {
+    if (!g_sleepUntil) return false;                      // nearly always
+    std::lock_guard<std::mutex> lk(g_sleepLock);
+    const ULONGLONG until = g_sleepUntil;
+    if (!until) return false;
+    if (GetTickCount64() < until) return true;
+    Wake();
+    return false;
+}
+
 bool Held(const Hotkey& h, bool shiftFree, bool* tapped) {
     if (tapped) *tapped = false;
-    if (!h.n) return false;
+    if (!h.n || KeysAsleep()) return false;
     auto dn = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
     bool ctrl = dn(VK_CONTROL), alt = dn(VK_MENU), shift = dn(VK_SHIFT);
     bool any = false;
     for (int i = 0; i < h.n; i++) {
         const Hotkey::One& o = h.k[i];
         SHORT st = GetAsyncKeyState(o.vk);
+        if (g_stillDown[o.vk & 255]) {
+            if (st & 0x8000) st = 0;
+            else g_stillDown[o.vk & 255] = false;
+        }
         bool modsOk = ((o.mods & CTRL) ? ctrl : !ctrl) && ((o.mods & ALT) ? alt : !alt) &&
                       ((o.mods & SHIFT) ? shift : (shiftFree || !shift));
         if (!modsOk) continue;
@@ -379,6 +454,10 @@ std::string Get(const char* file, const char* name) {
     ReleaseSRWLockExclusive(&g_lock);
     if (r.empty()) if (const Entry* e = DefEntry(file, name)) r = e->def;
     return r;
+}
+std::string Default(const char* file, const char* name) {
+    const Entry* e = DefEntry(file, name);
+    return e ? e->def : "";
 }
 }  // namespace cfg
 
@@ -421,6 +500,7 @@ void ReadOptions(const fs::path& game) {
     // F10 is on unless the file says otherwise (4.0.0 to 4.1.0 wrote "spawner = false" on a clean install).
     options.spawner = !values.count("spawner") || on("spawner");
     options.luau = on("extended luau");
+    options.keep = !values.count("keep between starts") || on("keep between starts");
     options.developer = on("modder mode");
     if (options.developer) options.testMod = Low(values["test mod"]);
 }

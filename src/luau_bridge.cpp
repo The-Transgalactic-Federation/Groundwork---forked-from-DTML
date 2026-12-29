@@ -1,16 +1,14 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // The game's Luau, opened up for modders (loader 2.3.0).
 //
 // The game runs official-format mods' scripts in Luau states it sandboxes: each state gets the standard libraries,
 // the `machine` table, then luaL_sandbox() freezes _G. The loader hooks that luaL_sandbox call, so just before the
 // freeze it adds its own libraries (`loader`, and whatever code mods registered with MLApi.LuauFunction).
 //
-// Nothing here uses a fixed address. Every Luau function is found through Luau's own standard libraries: their
-// luaL_Reg tables in .rdata hold {name, function} pairs ("abs" -> math.abs), and those small functions call the C
-// API in a fixed order (math.abs = luaL_checknumber then lua_pushnumber). Each API function is taken from one
-// library function and, where possible, checked against a second. The game's script set-up is the function that
-// refers to the string "dig.handles" and calls luaL_sandbox (a function that starts with a lua_pushnil call).
-// A new game build moves all of these, and the loader follows them.
+// Nothing of the game is compiled in here and nothing is searched for: every address and field comes out of the list for
+// this build of the game (numbers.h). Only the readings of world.info are read by name out of the game's own function table.
 #include "luau_bridge.h"
+#include "numbers.h"
 #include "site_field.h"
 #include <atomic>
 #include "net.h"
@@ -26,7 +24,6 @@
 #include <iterator>
 #include <algorithm>
 #include <map>
-#include <vector>
 #include <vector>
 
 namespace luau {
@@ -73,33 +70,7 @@ bool FuncAt(std::uint32_t rva, std::uint32_t* end) {
     if (end) *end = rf->EndAddress;
     return true;
 }
-bool FuncOf(std::uint32_t rva, std::uint32_t* begin, std::uint32_t* end) {
-    DWORD64 base = 0;
-    auto rf = RtlLookupFunctionEntry(Base() + rva, &base, nullptr);
-    if (!rf) return false;
-    // a chained entry (a function's cold part) points at its primary one
-    while (rf->UnwindData & 1) rf = (PRUNTIME_FUNCTION)(Base() + (rf->UnwindData & ~1u));
-    *begin = rf->BeginAddress; *end = rf->EndAddress;
-    return true;
-}
 
-// the calls (E8) in the function at rva, in order, as {site, target}; only calls to a function start count
-std::vector<std::pair<std::uint32_t, std::uint32_t>> Calls(std::uint32_t rva) {
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
-    std::uint32_t end = 0;
-    if (!FuncAt(rva, &end)) return out;
-    for (std::uint32_t i = rva; i + 5 <= end; i++) {
-        if (g_ib[i] != 0xE8) continue;
-        std::int32_t rel; memcpy(&rel, g_ib + i + 1, 4);
-        std::uint32_t t = (std::uint32_t)(i + 5 + rel);
-        if (InText(t) && FuncAt(t, nullptr)) { out.push_back({ i, t }); i += 4; }
-    }
-    return out;
-}
-std::uint32_t CallN(std::uint32_t fn, std::size_t n) {   // n from 1
-    auto c = Calls(fn);
-    return fn && n >= 1 && n <= c.size() ? c[n - 1].second : 0;
-}
 
 // a luaL_Reg table whose first two names are a and b; then a function in it by name
 const std::uint64_t* g_regs[8];
@@ -125,48 +96,8 @@ std::uint32_t RegFn(const std::uint64_t* reg, const char* name) {
     return 0;
 }
 
-// the function that refers to a string (a rip-relative lea of it), the first one at least `minSize` long
-std::uint32_t FuncUsing(const char* text, std::uint32_t minSize) {
-    std::size_t n = strlen(text) + 1;
-    for (std::uint32_t s = g_rdLo; s + n <= g_rdHi; s++) {
-        if (memcmp(g_ib + s, text, n) || g_ib[s - 1] != 0) continue;
-        for (std::uint32_t i = g_textLo; i + 7 <= g_textHi; i++) {
-            std::uint8_t r = g_ib[i], op = g_ib[i + 1], m = g_ib[i + 2];
-            if ((r != 0x48 && r != 0x4C) || op != 0x8D || (m & 0xC7) != 0x05) continue;
-            std::int32_t d; memcpy(&d, g_ib + i + 3, 4);
-            if (i + 7 + d != s) continue;
-            std::uint32_t b, e;
-            if (FuncOf(i, &b, &e) && e - b >= minSize) return b;
-        }
-    }
-    return 0;
-}
 
 
-// the first rip-relative lea of a string that starts with `prefix` (its instruction's rva), or 0
-std::uint32_t LeaOfPrefix(const char* prefix) {
-    std::size_t n = strlen(prefix);
-    for (std::uint32_t s = g_rdLo + 1; s + n <= g_rdHi; s++) {
-        if (memcmp(g_ib + s, prefix, n) || g_ib[s - 1] != 0) continue;
-        for (std::uint32_t i = g_textLo; i + 7 <= g_textHi; i++) {
-            std::uint8_t r = g_ib[i], op = g_ib[i + 1], m = g_ib[i + 2];
-            if ((r != 0x48 && r != 0x4C) || op != 0x8D || (m & 0xC7) != 0x05) continue;
-            std::int32_t d; memcpy(&d, g_ib + i + 3, 4);
-            if (i + 7 + d == s) return i;
-        }
-    }
-    return 0;
-}
-// the disp32 of the last instruction in [lo, hi) whose bytes start with `pat` (0x100 = any byte), then disp32
-std::uint32_t LastDisp(std::uint32_t lo, std::uint32_t hi, const int* pat, int n) {
-    std::uint32_t found = 0;
-    for (std::uint32_t i = lo; i + n + 4 <= hi; i++) {
-        bool ok = true;
-        for (int k = 0; k < n && ok; k++) ok = pat[k] == 0x100 || g_ib[i + k] == pat[k];
-        if (ok) memcpy(&found, g_ib + i + n, 4);
-    }
-    return found;
-}
 
 // ---- the site's weather and clock: where they are on this build (the game's own "weather: tick ..." log line
 // reads them all off the site, just before it calls its log)
@@ -179,195 +110,33 @@ void LogSiteFields() {
         Text(g_sf.temp).s, Text(g_sf.rain).s, Text(g_sf.snow).s, Text(g_sf.wet).s, Text(g_sf.season).s,
         g_sf.ok ? "" : ": NOT all found, world.weather is off");
 }
+// ---- the game's numbers: all out of the list for this build of the game (numbers.h), none compiled in and none searched for
 void FindSiteFields() {
-    // Staging4 27634278: the account and the rain are objects of their own (the sale's and the weather log's code)
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "778e4f870e24")) {
-        using site_field::Via;
-        if (g_textHi > 0x1212000 && !memcmp(g_ib + 0xF65E61, "\x48\x8B\x83\x58\xE0\x00\x00", 7) &&      // mov rax, [rbx+0xE058]
-            !memcmp(g_ib + 0xF65E96, "\xC5\xFB\x11\x48\x68", 5))                                        // vmovsd [rax+0x68], xmm1
-            g_sf.money = Via(0xE058, 0x68);
-        if (g_textHi > 0x1212000 && !memcmp(g_ib + 0xEFBCD3, "\x48\x8B\xAB\x08\x08\x00\x00", 7) &&      // mov rbp, [rbx+0x808]
-            !memcmp(g_ib + 0xEFBD3E, "\xC5\xCA\x5A\x5D\x04\x0F\xB6\x45\x1C\xC5\xCA\x5A\x83\xAC\x07\x00\x00", 17) &&
-            !memcmp(g_ib + 0xEFBD53, "\xC5\xCA\x5A\x45\x00", 5) && !memcmp(g_ib + 0xEFBD5C, "\xC5\xCA\x5A\x83\xB4\x07\x00\x00", 8) &&
-            !memcmp(g_ib + 0x121166F, "\x44\x88\x92\xEC\x00\x00\x00", 7) && !memcmp(g_ib + 0xEFBC3B, "\x8B\x93\x04\x2C\x01\x00", 6)) {
-            g_sf.temp = 0x7B4; g_sf.snow = 0x7AC; g_sf.tick = 0x12C04;
-            g_sf.rain = Via(0x808, 0); g_sf.wet = Via(0x808, 4); g_sf.season = Via(0x808, 0x1C); g_sf.precip = Via(0x808, 0xEC);
-            g_sf.ok = true;
-        }
-        LogSiteFields();
-        return;
-    }
-    // Staging5 27678834: the account is at site+0xDFD8, rain, wetness and season in an object at +0x7B8, snow in one at +0x7A8
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "b9b1e6c63227")) {
-        using site_field::Via;
-        if (g_textHi > 0x120DA0D && !memcmp(g_ib + 0xF62F31, "\x48\x8B\x83\xD8\xDF\x00\x00", 7) &&      // mov rax, [rbx+0xDFD8]
-            !memcmp(g_ib + 0xF62F66, "\xC5\xFB\x11\x48\x68", 5))                                        // vmovsd [rax+0x68], xmm1
-            g_sf.money = Via(0xDFD8, 0x68);
-        if (g_textHi > 0x120DA0D &&
-            !memcmp(g_ib + 0xEF1300, "\x48\x8B\xAB\xB8\x07\x00\x00\x4C\x8B\xA3\xA8\x07\x00\x00", 14) &&   // rbp = [rbx+0x7B8], r12 = [rbx+0x7A8]
-            !memcmp(g_ib + 0xEF1355, "\xC5\xCA\x5A\x5D\x04\x0F\xB6\x45\x1C\xC5\xCA\x5A\x93\xB0\x07\x00\x00", 17) &&
-            !memcmp(g_ib + 0xEF1335, "\xC5\xFA\x10\x45\x00", 5) && !memcmp(g_ib + 0xEF1344, "\xC4\xC1\x7A\x10\x4C\x24\x04", 7) &&
-            !memcmp(g_ib + 0xEF129B, "\x8B\x93\x9C\x29\x01\x00", 6) &&
-            !memcmp(g_ib + 0x120D761, "\x49\x8B\x90\xB8\x07\x00\x00", 7) && !memcmp(g_ib + 0x120DA06, "\xC6\x82\xEC\x00\x00\x00\x01", 7)) {
-            g_sf.temp = 0x7B0; g_sf.tick = 0x1299C;
-            g_sf.rain = Via(0x7B8, 0); g_sf.wet = Via(0x7B8, 4); g_sf.season = Via(0x7B8, 0x1C); g_sf.precip = Via(0x7B8, 0xEC);
-            g_sf.snow = Via(0x7A8, 4);
-            g_sf.ok = true;
-        }
-        LogSiteFields();
-        return;
-    }
-    // Staging5 27700264: the account, weather and snow objects moved independently.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11")) {
-        using site_field::Via;
-        if (g_textHi >= 0xEC0A66 && !memcmp(g_ib + 0xEC0A41, "\x48\x8B\x83\x18\xE0\x00\x00", 7) &&
-            !memcmp(g_ib + 0xEC0A61, "\xC5\xFB\x11\x48\x68", 5))
-            g_sf.money = Via(0xE018, 0x68);
-        if (g_textHi >= 0x113DD8D &&
-            !memcmp(g_ib + 0xE54230, "\x49\x8B\xBE\xD0\x07\x00\x00\x49\x8B\xAE\xC0\x07\x00\x00", 14) &&
-            !memcmp(g_ib + 0xE54283, "\xC5\xCA\x5A\x5F\x04\x0F\xB6\x47\x1C", 9) &&
-            !memcmp(g_ib + 0xE54294, "\xC4\xC1\x4A\x5A\x96\xC8\x07\x00\x00", 9) &&
-            !memcmp(g_ib + 0xE54266, "\xC5\xFA\x10\x0F", 4) && !memcmp(g_ib + 0xE54274, "\xC5\xFA\x10\x45\x04", 5) &&
-            !memcmp(g_ib + 0xE541CC, "\x41\x8B\x96\xE4\x29\x01\x00", 7) &&
-            !memcmp(g_ib + 0x113DAE1, "\x49\x8B\x90\xD0\x07\x00\x00", 7) && !memcmp(g_ib + 0x113DD86, "\xC6\x82\xEC\x00\x00\x00\x01", 7)) {
-            g_sf.temp = 0x7C8; g_sf.tick = 0x129E4;
-            g_sf.rain = Via(0x7D0, 0); g_sf.wet = Via(0x7D0, 4); g_sf.season = Via(0x7D0, 0x1C); g_sf.precip = Via(0x7D0, 0xEC);
-            g_sf.snow = Via(0x7C0, 4);
-            g_sf.ok = true;
-        }
-        LogSiteFields();
-        return;
-    }
-    std::uint32_t lea = LeaOfPrefix("weather: tick %d, %s, temperature");
-    if (!lea) { Log("luau: world: the game's weather line was not found: no world.weather / world.tick"); return; }
-    std::uint32_t lo = lea > 0xA0 ? lea - 0xA0 : lea;
-    static const int temp[] = { 0xC5, 0xFA, 0x10, 0x93 }, rain[] = { 0xC5, 0xFA, 0x10, 0x83 }, snow[] = { 0xC5, 0xFA, 0x10, 0x8B },
-                     wet[] = { 0xC5, 0x100, 0x5A, 0x9B }, season[] = { 0x0F, 0xB6, 0x83 }, tick[] = { 0x8B, 0x93 };
-    g_sf.temp = LastDisp(lo, lea, temp, 4); g_sf.rain = LastDisp(lo, lea, rain, 4); g_sf.snow = LastDisp(lo, lea, snow, 4);
-    g_sf.wet = LastDisp(lo, lea, wet, 4); g_sf.season = LastDisp(lo, lea, season, 3);
-    // the tick: the most used "mov edx, [rbx+disp32]" of the whole function
-    std::uint32_t b = 0, e = 0;
-    if (FuncOf(lea, &b, &e)) {
-        std::uint32_t best = 0; int bestN = 0;
-        for (std::uint32_t i = b; i + 6 <= e; i++) {
-            if (g_ib[i] != 0x8B || g_ib[i + 1] != 0x93) continue;
-            std::uint32_t d; memcpy(&d, g_ib + i + 2, 4);
-            int c = 0;
-            for (std::uint32_t j = b; j + 6 <= e; j++) if (g_ib[j] == 0x8B && g_ib[j + 1] == 0x93 && !memcmp(g_ib + j + 2, &d, 4)) c++;
-            if (c > bestN) { bestN = c; best = d; }
-        }
-        g_sf.tick = best;
-    }
-    auto sane = [](std::uint32_t d) { return d >= 0x100 && d < 0x40000; };
-    // the "falling" flag: the season code sets a byte to 1 right before it stores rain and snowfall
-    // (mov byte [rcx + disp32], 1 a few bytes before the rain store), the snow and rain run only while it is set
-    if (std::uint32_t sl = LeaOfPrefix("season: %s chosen at tick")) {
-        for (std::uint32_t i = sl > 0x300 ? sl - 0x300 : 0; i < sl && !g_sf.precip; i++) {
-            if (g_ib[i] != 0xC6 || (g_ib[i + 1] & 0xF8) != 0x80 || g_ib[i + 6] != 1) continue;
-            std::uint32_t disp; memcpy(&disp, g_ib + i + 2, 4);
-            for (std::uint32_t j = i + 7; j < i + 0x30; j++)
-                if (!memcmp(g_ib + j, &g_sf.rain, 4) && g_sf.rain) { g_sf.precip = disp; break; }
-        }
-    }
-    // the money: the sale adds the price to a double and stores it (vmovsd [reg + disp32], xmm0) just before
-    // its "sell: %splayer %d sold" log line
-    if (std::uint32_t ml = LeaOfPrefix("sell: %splayer %d sold")) {
-        for (std::uint32_t i = ml > 0x80 ? ml - 0x80 : 0; i < ml; i++)
-            // modrm: [reg + disp32] from any xmm (xmm0 on 6567, xmm1 on 48a77946f76f), no SIB
-            if (g_ib[i] == 0xC5 && g_ib[i + 1] == 0xFB && g_ib[i + 2] == 0x11 && (g_ib[i + 3] & 0xC0) == 0x80 && (g_ib[i + 3] & 7) != 4) {
-                std::uint32_t d; memcpy(&d, g_ib + i + 4, 4);
-                if (d > 0x1000 && d < 0x100000) { g_sf.money = d; break; }
-            }
-    }
-    g_sf.ok = sane(g_sf.temp) && sane(g_sf.rain) && sane(g_sf.snow) && sane(g_sf.wet) && sane(g_sf.season) && sane(g_sf.tick);
+    g_sf = {};
+    g_sf.money = numbers::Object("site.credits", "site.company", "company.credits");
+    numbers::Get("site.tick", g_sf.tick);
+    numbers::Get("site.temperature", g_sf.temp);
+    g_sf.rain = numbers::Object("site.rain", "site.weather", "weather.rain");
+    g_sf.snow = numbers::Object("site.snowfall", "site.snow_state", "snow.fall");
+    g_sf.wet = numbers::Object("site.wetness", "site.weather", "weather.wetness");
+    g_sf.season = numbers::Object("site.season", "site.weather", "weather.season");
+    g_sf.precip = numbers::Object("site.falling", "site.weather", "weather.falling");
+    g_sf.ok = g_sf.temp && g_sf.rain && g_sf.snow && g_sf.wet && g_sf.season && g_sf.tick;
     LogSiteFields();
 }
 
 
-// ---- sessions (multiplayer): whether this game is in one and which player it is (0 is the host). The game's own
-// "ask the host" routine checks both before it sends anything: it tests the session flag (cmp byte [reg + disp32], 0)
-// just before it picks the text "not in this session", and further on loads this game's player number into edx
-// (mov edx, [reg + disp32]) to pass on as the asker. 6567: +0x16448 and +0x15D54, d688: +0x15E28 and +0x15734,
-// 9b728: +0x15A88 and +0x153B4.
+// ---- sessions (multiplayer): whether this game is in one and which player it is (0 is the host); the simulator list is a
+// vector<int32> by machine number; the spawn beside the player is the shop's (site, row, why, flag).
 bool ReadSite(std::uint32_t off, void* out, std::size_t n);
 struct SessionFields { std::uint32_t online = 0, player = 0, owners = 0, spawnBeside = 0; } g_ss;
 void FindSession() {
-    if (std::uint32_t l = LeaOfPrefix("not in this session")) {
-        for (std::uint32_t i = l > 0x40 ? l - 0x40 : 0; i < l; i++)
-            if (g_ib[i] == 0x80 && (g_ib[i + 1] & 0xF8) == 0xB8 && g_ib[i + 6] == 0) { memcpy(&g_ss.online, g_ib + i + 2, 4); break; }
-        for (std::uint32_t i = l; i < l + 0x200 && i + 7 <= g_textHi; i++) {
-            if (g_ib[i] == 0x41 && g_ib[i + 1] == 0x8B && (g_ib[i + 2] & 0xF8) == 0x90) { memcpy(&g_ss.player, g_ib + i + 3, 4); break; }
-            if (g_ib[i] == 0x8B && (g_ib[i + 1] & 0xF8) == 0x90 && g_ib[i + 1] != 0x94) { memcpy(&g_ss.player, g_ib + i + 2, 4); break; }
-        }
-    }
-    // who simulates each machine: a vector<int32> by machine number, the player's (the game's "asked of its simulator"
-    // test: mov rcx, [rsi + disp32] ... cmp [rcx + rdx*4], r15d with the player's number). 6567: +0x15D58
-    if (std::uint32_t l = LeaOfPrefix(": asked of its simulator"))
-        for (std::uint32_t i = l > 0x40 ? l - 0x40 : 0; i + 7 < l; i++)
-            if ((g_ib[i] == 0x48 || g_ib[i] == 0x49) && g_ib[i + 1] == 0x8B && (g_ib[i + 2] & 0xF8) == 0x88) {
-                std::uint32_t d; memcpy(&d, g_ib + i + 3, 4);
-                if (d == g_ss.player + 4) { g_ss.owners = d; break; }
-            }
-    // the game's spawn beside the player (the shop's): asks the host on a guest, tells every guest on the host
-    if (std::uint32_t l = LeaOfPrefix("spawn beside: %s asked of the host")) {
-        std::uint32_t b = 0, e = 0;
-        static const std::uint8_t kPro[] = { 0x53, 0x48, 0x83, 0xEC, 0x40, 0x49, 0x89, 0xCA, 0x49, 0x89, 0xD3, 0x4C, 0x89, 0xC3 };
-        if (FuncOf(l, &b, &e) && !memcmp(g_ib + b, kPro, sizeof kPro)) g_ss.spawnBeside = b;   // (site, row, why, flag)
-    }
-    // Staging3 now uses rdx for the simulator list and inlines the spawn flag.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "2d4db417ddf2") &&
-        g_ss.online==0x15E98 && g_ss.player==0x156F4 && g_textHi>0xD558C0) {
-        if (!memcmp(g_ib+0xD4B0AD,"\x48\x8B\x96\xF8\x56\x01\x00",7))
-            g_ss.owners=0x156F8;
-        if (!memcmp(g_ib+0xD558A0,"\x48\x83\xEC\x68\x49\x89\xCA\x49\x89\xD3\x4D\x89\xC1\x80\xB9\x98\x5E\x01\x00",19))
-            g_ss.spawnBeside=0xD558A0;
-    }
-    // Staging3 27427751: the same simulator list in rdx; spawn beside is back to the older prologue.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "a6b08be93651") &&
-        g_ss.online==0x16058 && g_ss.player==0x158B4 && g_textHi>0xD65140) {
-        if (!memcmp(g_ib+0xD5AC6D,"\x48\x8B\x96\xB8\x58\x01\x00",7))
-            g_ss.owners=0x158B8;
-        if (!memcmp(g_ib+0xD65120,"\x53\x48\x83\xEC\x40\x49\x89\xCA\x49\x89\xD3\x4C\x89\xC3\x80\xB9\x58\x60\x01\x00",20))
-            g_ss.spawnBeside=0xD65120;
-    }
-    // Staging3 27489676: as a6b08be93651, the site's fields 0xA0 later.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "6b14b4017d86") &&
-        g_ss.online==0x160F8 && g_ss.player==0x15954 && g_textHi>0xD70B40) {
-        if (!memcmp(g_ib+0xD654E5,"\x48\x8B\x96\x58\x59\x01\x00",7))
-            g_ss.owners=0x15958;
-        if (!memcmp(g_ib+0xD70B20,"\x53\x48\x83\xEC\x40\x49\x89\xCA\x49\x89\xD3\x4C\x89\xC3\x80\xB9\xF8\x60\x01\x00",20))
-            g_ss.spawnBeside=0xD70B20;
-    }
-    // 27535554: the simulator list as the order's own "park it first" check reads it.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "8bc760ee0dcf") &&
-        g_ss.online==0x163B8 && g_ss.player==0x15C14 && g_textHi>0xD76F40 &&
-        !memcmp(g_ib+0xD76F2C,"\x49\x8B\x82\x18\x5C\x01\x00",7))
-        g_ss.owners=0x15C18;
-    // Staging4: the order checks the simulator and local player together. The spawn frame grew by 16 bytes.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "c0b48cb517ec") &&
-        g_ss.online==0x14170 && g_ss.player==0x13A74 && g_textHi>0xD0D44A) {
-        if (!memcmp(g_ib+0xD0D43C,"\x49\x8B\x82\x78\x3A\x01\x00\x41\x8B\xB2\x74\x3A\x01\x00",14))
-            g_ss.owners=0x13A78;
-        if (!memcmp(g_ib+0xCE7870,"\x53\x48\x83\xEC\x50\x49\x89\xCA\x49\x89\xD3\x4C\x89\xC3\x80\xB9\x70\x41\x01\x00",20))
-            g_ss.spawnBeside=0xCE7870;
-    }
-    // Staging4 27634278: the machine step compares its simulator with the local player; the spawn reads the request object first.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "778e4f870e24") && g_textHi>0xF90E00 &&
-        !memcmp(g_ib+0xDDED7C,"\x48\x8B\xB1\x58\x1A\x01\x00\x49\x89\xCA\x48\x89\xD3\x4D\x89\xC3\x80\xB9\xE0\x21\x01\x00\x00",23) &&
-        !memcmp(g_ib+0xF90DE3,"\x48\x8B\x83\x38\x1B\x01\x00",7) && !memcmp(g_ib+0xF90D2B,"\x44\x8B\x83\x34\x1B\x01\x00",7)) {
-        g_ss.online=0x121E0; g_ss.player=0x11B34; g_ss.owners=0x11B38;
-        g_ss.spawnBeside=0xDDED70;
-    }
-    // Staging5 27678834: the generic scans find the flag, the player and the simulators; the spawn is as on 778e4f870e24.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "b9b1e6c63227") && g_ss.online == 0x12160 && g_ss.player == 0x11AB4 && g_ss.owners == 0x11AB8 && g_textHi > 0xDE4800 &&
-        !memcmp(g_ib + 0xDE473C, "\x48\x8B\xB1\xD8\x19\x01\x00\x49\x89\xCA\x48\x89\xD3\x4D\x89\xC3\x80\xB9\x60\x21\x01\x00\x00", 23))
-        g_ss.spawnBeside = 0xDE4730;
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11") &&
-        g_ss.online == 0x121C0 && g_ss.player == 0x11B14 && g_ss.owners == 0x11B18 && g_textHi >= 0xD69813 &&
-        !memcmp(g_ib + 0xD697FC, "\x48\x8B\xB1\x20\x1A\x01\x00\x49\x89\xCA\x48\x89\xD3\x4D\x89\xC3\x80\xB9\xC0\x21\x01\x00\x00", 23))
-        g_ss.spawnBeside = 0xD697F0;
-    auto sane = [](std::uint32_t d) { return d >= 0x1000 && d < 0x40000; };
-    if (!sane(g_ss.online) || !sane(g_ss.player)) g_ss = {};
+    g_ss = {};
+    numbers::Get("site.hosted", g_ss.online);
+    numbers::Get("site.seat_gen", g_ss.player);
+    numbers::Part("which machines this player simulates", { { "site.gens", &g_ss.owners } }, Log);
+    numbers::Part("bringing a machine beside you", { { "machine.spawn_beside", &g_ss.spawnBeside } }, Log);
+    if (!g_ss.online || !g_ss.player) g_ss = {};
     Log("luau: sessions: in-session flag site+0x%X, this game's player site+0x%X, simulators site+0x%X, spawn beside "
         "game+0x%X%s", g_ss.online, g_ss.player, g_ss.owners, g_ss.spawnBeside,
         g_ss.online ? "" : " (NOT found: scripts see single player, and nothing is held back on a guest)");
@@ -394,57 +163,15 @@ bool GuestRefused(const char* fn) {
 // the id's name. The loader finds their offsets in those two script functions, by their bytes.
 struct TerrainFns { bool ok = false; std::uint32_t hCheck = 0, hStore = 0, hCall = 0, idCheck = 0, idStore = 0, idCall = 0,
                     nmCheck = 0, nmStore = 0, nmCall = 0; } g_tf;
-std::uint32_t FindBytes(const std::uint8_t* pat, std::size_t n) {
-    std::uint32_t hit = 0; int hits = 0;
-    for (std::uint32_t i = g_textLo; i + n <= g_textHi; i++) if (g_ib[i] == pat[0] && !memcmp(g_ib + i, pat, n)) { hit = i; hits++; }
-    return hits == 1 ? hit : 0;
-}
-// the disp32 after the first `op` bytes in [at, at + span) at or after `from` (0 when missing); *pos = where it was
-std::uint32_t DispAfter(std::uint32_t at, std::uint32_t span, const char* op, std::size_t n, std::uint32_t* pos = nullptr) {
-    for (std::uint32_t i = at; i + n + 4 <= at + span; i++)
-        if (!memcmp(g_ib + i, op, n)) { std::uint32_t d; memcpy(&d, g_ib + i + n, 4); if (pos) *pos = i + (std::uint32_t)n + 4; return d; }
-    return 0;
-}
+// The store of each std::function in a machine; std::function's own layout puts its manager 0x10 and its invoker 0x18 after it.
 void FindTerrain() {
-    static const std::uint8_t h[] = { 0x48, 0x83, 0xEC, 0x78, 0x4C, 0x8B, 0x49, 0x08, 0x48, 0x63, 0xD2, 0x48, 0x8D, 0x44, 0x24, 0x5F };
-    static const std::uint8_t m[] = { 0x56, 0x53, 0x48, 0x83, 0xEC, 0x78, 0x4C, 0x8B, 0x4A, 0x08, 0x48, 0x8D, 0x44, 0x24, 0x5F, 0x48,
-                                      0x89, 0xCB, 0x48, 0x89, 0xD6, 0x48, 0x83, 0xE0, 0xE0 };
-    // 48a77946f76f: the material function loads its arguments in another order (same operands after them)
-    static const std::uint8_t m2[] = { 0x56, 0x53, 0x48, 0x83, 0xEC, 0x78, 0x48, 0x89, 0xD6, 0x48, 0x8D, 0x54, 0x24, 0x5F, 0x48,
-                                       0x89, 0xCB, 0x4C, 0x8B, 0x4E, 0x08, 0x48, 0x83, 0xE2, 0xE0 };
-    std::uint32_t H = FindBytes(h, sizeof h), M = FindBytes(m, sizeof m);
-    if (!M) M = FindBytes(m2, sizeof m2);
-    // 27700264 takes an extra point argument in r9. The machine is now in r10.
-    static const std::uint8_t m3[] = { 0x56, 0x53, 0x48, 0x83, 0xEC, 0x78, 0x48, 0x89, 0xD6, 0x48, 0x8D, 0x54, 0x24, 0x5F, 0x48,
-                                       0x89, 0xCB, 0x4C, 0x8B, 0x56, 0x08, 0x48, 0x83, 0xE2, 0xE0 };
-    const bool r10 = !M && g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11");
-    if (r10) M = FindBytes(m3, sizeof m3);
-    if (H) {
-        g_tf.hCheck = DispAfter(H, 0x80, "\x49\x83\xB9", 3); g_tf.hStore = DispAfter(H, 0x80, "\x49\x8D\x89", 3);
-        g_tf.hCall = DispAfter(H, 0x80, "\x41\xFF\x91", 3);
-    }
-    // 8bc760ee0dcf: the height function takes a point on the body and keeps the machine in rax
-    static const std::uint8_t h2[] = { 0x48, 0x83, 0xEC, 0x48, 0xC5, 0xF0, 0x57, 0xC9, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x63, 0xD2, 0xC4,
-                                       0xC1, 0x73, 0x5A, 0x50, 0x08 };
-    if (!H && (H = FindBytes(h2, sizeof h2))) {
-        g_tf.hCheck = DispAfter(H, 0xC4, "\x48\x83\xB8", 3); g_tf.hStore = DispAfter(H, 0xC4, "\x48\x8D\x88", 3);
-        g_tf.hCall = DispAfter(H, 0xC4, "\x77\xFF\x90", 3);
-    }
-    if (M) {
-        std::uint32_t after = 0;
-        g_tf.idCheck = DispAfter(M, 0x90, r10 ? "\x49\x83\xBA" : "\x49\x83\xB9", 3);
-        g_tf.idStore = DispAfter(M, 0x90, r10 ? "\x49\x8D\x92" : "\x49\x8D\x91", 3);
-        g_tf.idCall = DispAfter(M, 0x90, r10 ? "\x41\xFF\x92" : "\x41\xFF\x91", 3, &after);
-        if (after) {
-            g_tf.nmCheck = DispAfter(after, 0x40, "\x48\x83\xB8", 3); g_tf.nmStore = DispAfter(after, 0x40, "\x48\x8D\x90", 3);
-            std::uint32_t p2 = 0; DispAfter(after, 0x40, "\x48\x8D\x90", 3, &p2);
-            g_tf.nmCall = p2 ? DispAfter(p2, 0x10, "\xFF\x90", 2) : 0;
-        }
-    }
-    g_tf.ok = g_tf.hCheck && g_tf.hStore && g_tf.hCall && g_tf.hCall == g_tf.hStore + 0x18 && g_tf.idCall == g_tf.idStore + 0x18 &&
-              g_tf.nmCall == g_tf.nmStore + 0x18;
-    Log("luau: terrain: height at machine+0x%X, material at +0x%X, names at +0x%X (functions +0x%X, +0x%X)%s", g_tf.hStore,
-        g_tf.idStore, g_tf.nmStore, H, M, g_tf.ok ? "" : ": NOT found, terrain is off");
+    g_tf = {};
+    if (!numbers::Part("terrain (ground questions)", { { "machine.ask_height", &g_tf.hStore }, { "machine.ask_material", &g_tf.idStore },
+                                                      { "machine.ask_material_name", &g_tf.nmStore } }, Log)) return;
+    g_tf.hCheck = g_tf.hStore + 0x10; g_tf.hCall = g_tf.hStore + 0x18;
+    g_tf.idCheck = g_tf.idStore + 0x10; g_tf.idCall = g_tf.idStore + 0x18;
+    g_tf.nmCheck = g_tf.nmStore + 0x10; g_tf.nmCall = g_tf.nmStore + 0x18;
+    g_tf.ok = true;
 }
 bool IsFnStart(std::uintptr_t p) {
     if (p < Base()) return false;
@@ -687,13 +414,14 @@ int WorldMove(void* L) {
     return 1;
 }
 extern std::uint32_t g_claimFn, g_doneRecs;
+bool CanClaim();   // the list gives the claim step and its record
 int JobIndex(const char* want);
 int WorldCompleteJob(void* L) {
     const char* name = L_.checklstring(L, 1, nullptr);
     if (GuestRefused("world.complete_job")) { L_.pushboolean(L, 0); return 1; }
     if (!g_spawnCsInit) { InitializeCriticalSection(&g_spawnCs); g_spawnCsInit = true; }
     EnterCriticalSection(&g_spawnCs);
-    bool ok = g_claimFn && g_spawns.size() < 8 && JobIndex(name) >= 0;
+    bool ok = CanClaim() && g_spawns.size() < 8 && JobIndex(name) >= 0;
     if (ok) { SpawnReq r{ name, false, 3 }; g_spawns.push_back(r); }
     LeaveCriticalSection(&g_spawnCs);
     L_.pushboolean(L, ok);
@@ -751,76 +479,35 @@ int WorldMachines(void* L) {
     return 1;
 }
 
-// Through 8bc760ee0dcf: the tasks at site+g_jobs.tasks (0x1E0 each: name std::string +8, the job sheet's
-// line +0x28, material +0x88, area centre x/z +0x140, width/length +0x148, turn +0x150) and their state at
-// site+g_jobs.state (0xA0 each: done byte +0, progress float +4). Found from the mission's own log lines.
-struct JobFields {
-    std::uint32_t tasks = 0, state = 0, stride = 0x1E0, area = 0x140;
-} g_jobs;
-static bool NearAdd1E0(std::uint32_t i) {
-    for (std::uint32_t k = i - 20; k < i; k++) if (!memcmp(g_ib + k, "\x48\x05\xE0\x01\x00\x00", 6) || !memcmp(g_ib + k, "\x48\x81\xC2\xE0\x01\x00\x00", 7)) return true;
-    return false;
-}
+// The mission's tasks (name and sheet std::string, area x, z, radius, width, length, yaw in degrees), their states (the
+// done byte first, a float how far; stateSize bytes each) and done records (the tick a task was done at first, then what
+// the claim step writes; doneSize bytes each). And the claim record that the claim step is handed (claimSize bytes: the
+// task's number first, the done byte at claimDone, the rest 0).
+struct JobFields { std::uint32_t tasks = 0, state = 0, stride = 0, name = 0, sheet = 0, material = 0, x = 0, z = 0,
+                   width = 0, length = 0, yaw = 0, stateSize = 0, progress = 0, doneSize = 0, done = 0, clears = 0,
+                   claimSize = 0, claimDone = 0; } g_jobs;
+constexpr std::uint32_t kClaimRoom = 64;     // our room for one claim record
 extern std::uint32_t g_doneRecs;
 void FindJobs() {
-    std::uint32_t l = LeaOfPrefix("mission: task %zu, %s, %s at tick"), b = 0, e = 0;
-    if (!l || !FuncOf(l, &b, &e)) return;
-    // Staging4 packs each task into 0x168 bytes. The mission log indexes the name, and the
-    // completion scan steps the records, tasks and states together. Check both before reading.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "c0b48cb517ec")) {
-        if (b <= 0xE2C7F8 && e >= 0xE2CB72 &&
-            !memcmp(g_ib+0xE2C7F8, "\x48\x69\xC2\x68\x01\x00\x00\x48\x03\x83\xA0\x56\x00\x00", 14) &&
-            !memcmp(g_ib+0xE2CB20, "\x48\x8B\x8B\xD0\x45\x01\x00", 7) &&
-            !memcmp(g_ib+0xE2CB60, "\x48\x83\xC0\x14\x48\x81\xC2\x68\x01\x00\x00\x48\x81\xC1\xA0\x00\x00\x00", 18))
-            g_jobs = {0x56A0, 0x145D0, 0x168, 0xC8};
-        return;
+    g_jobs = {};
+    if (!numbers::Part("world.jobs", { { "site.tasks", &g_jobs.tasks }, { "task.size", &g_jobs.stride }, { "task.name", &g_jobs.name },
+            { "task.sheet", &g_jobs.sheet }, { "task.material", &g_jobs.material }, { "task.x", &g_jobs.x }, { "task.z", &g_jobs.z },
+            { "task.width", &g_jobs.width }, { "task.length", &g_jobs.length },
+            { "task.yaw", &g_jobs.yaw } }, Log) || !numbers::ListForm("world.jobs", Log)) { g_jobs = {}; return; }
+    g_jobs.state = numbers::Object("world.jobs' progress", "site.task_states", "site.progress", "progress.figures", Log);
+    if (!numbers::Part("world.jobs' progress", { { "task_state.size", &g_jobs.stateSize },
+            { "task_state.progress", &g_jobs.progress } }, Log)) g_jobs.stateSize = 0;
+    if (!numbers::Part("world.jobs' done records", { { "task_done.size", &g_jobs.doneSize }, { "task_done.done", &g_jobs.done },
+            { "task_done.claim_clears", &g_jobs.clears } }, Log)) g_jobs.doneSize = 0;
+    if (!numbers::Part("world.complete_job", { { "task_claim.size", &g_jobs.claimSize }, { "task_claim.done", &g_jobs.claimDone } }, Log))
+        g_jobs.claimSize = 0;
+    // past the task's number, inside the record, and the record inside our room
+    else if (g_jobs.claimDone < sizeof(std::uint32_t) || g_jobs.claimDone >= g_jobs.claimSize || g_jobs.claimSize > kClaimRoom) {
+        Log("world.complete_job: off, the list for this build of the game has a claim record that cannot be (task_claim)");
+        g_jobs.claimSize = 0;
     }
-    // Staging4 27634278: the same task records; their states and done records sit in the mission's own object.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "778e4f870e24")) {
-        if (b <= 0xF44B44 && e >= 0xF47BED &&
-            !memcmp(g_ib+0xF44B44, "\x48\x8B\xB1\x28\x0B\x00\x00\x48\x8B\xB9\x58\x41\x00\x00\x48\x8B\x86\xE8\x01\x00\x00", 21) &&
-            !memcmp(g_ib+0xF45864, "\x48\x69\xC2\x68\x01\x00\x00\x48\x03\x83\x50\x41\x00\x00", 14) &&
-            !memcmp(g_ib+0xF47BB9, "\x48\x8B\x8E\xE0\x01\x00\x00\x80\x3C\xC1\x00", 11) &&
-            !memcmp(g_ib+0xF40552, "\x48\x8B\xB9\x28\x0B\x00\x00\x48\x8B\x81\x58\x41\x00\x00\x48\x39\x87\x30\x01\x00\x00", 21)) {
-            g_jobs = {0x4150, site_field::Via(0xB28, 0x1E0), 0x168, 0xC8};
-            g_doneRecs = site_field::Via(0xB28, 0x128);
-        }
-        return;
-    }
-    // Staging5 27678834: as 778e4f870e24, the mission's object is at site+0xAC8 (its states +0x1E0, done records +0x128).
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "b9b1e6c63227")) {
-        if (b <= 0xF42204 && e >= 0xF45284 &&
-            !memcmp(g_ib+0xF42204, "\x48\x8B\xB1\xC8\x0A\x00\x00\x48\x8B\xB9\xB0\x40\x00\x00\x48\x8B\x86\xE8\x01\x00\x00", 21) &&
-            !memcmp(g_ib+0xF42F24, "\x48\x69\xC2\x68\x01\x00\x00\x48\x03\x83\xA8\x40\x00\x00", 14) &&
-            !memcmp(g_ib+0xF45279, "\x48\x8B\x8E\xE0\x01\x00\x00\x80\x3C\xC1\x00", 11) &&
-            !memcmp(g_ib+0xF42543, "\x48\x8B\x86\x30\x01\x00\x00\x48\x8B\xAE\x28\x01\x00\x00", 14)) {
-            g_jobs = {0x40A8, site_field::Via(0xAC8, 0x1E0), 0x168, 0xC8};
-            g_doneRecs = site_field::Via(0xAC8, 0x128);
-        }
-        return;
-    }
-    // Staging5 27700264 keeps the task stride and moves the mission pointer to site+0xAE8.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11")) {
-        if (b <= 0xE9F91D && e >= 0xEA28A4 &&
-            !memcmp(g_ib + 0xE9F91D, "\x48\x8B\xB1\xE8\x0A\x00\x00\x48\x8B\xB9\xF0\x40\x00\x00\x48\x8B\x9E\xE8\x01\x00\x00", 21) &&
-            !memcmp(g_ib + 0xEA0642, "\x48\x69\xC2\x68\x01\x00\x00\x49\x03\x85\xE8\x40\x00\x00", 14) &&
-            !memcmp(g_ib + 0xEA2899, "\x48\x8B\x8E\xE0\x01\x00\x00\x80\x3C\xC1\x00", 11) &&
-            !memcmp(g_ib + 0xE9FC62, "\x48\x8B\x86\x30\x01\x00\x00\x48\x8B\xAE\x28\x01\x00\x00", 14)) {
-            g_jobs = {0x40E8, site_field::Via(0xAE8, 0x1E0), 0x168, 0xC8};
-            g_doneRecs = site_field::Via(0xAE8, 0x128);
-        }
-        return;
-    }
-    // the task list: "imul rax, rdx, 0x1E0; add rax, [rbx + disp32]" (48 69 C2 E0 01 00 00 48 03 83 disp)
-    for (std::uint32_t i = l; i < l + 0x30; i++)
-        if (!memcmp(g_ib + i, "\x48\x69\xC2\xE0\x01\x00\x00\x48\x03\x83", 10)) { memcpy(&g_jobs.tasks, g_ib + i + 10, 4); break; }
-    // the state list: the done scan walks tasks (add rax, 0x1E0) and states (add rcx, 0xA0) side by side; its
-    // "mov rcx, [rbx + disp32]" (48 8B 8B disp) comes before
-    for (std::uint32_t i = b; i + 16 < e && !g_jobs.state; i++)
-        if (!memcmp(g_ib + i, "\x48\x81\xC1\xA0\x00\x00\x00", 7) && NearAdd1E0(i))
-            for (std::uint32_t j = i; j > i - 0x60; j--)
-                if (g_ib[j] == 0x48 && g_ib[j + 1] == 0x8B && g_ib[j + 2] == 0x8B) { memcpy(&g_jobs.state, g_ib + j + 3, 4); break; }
 }
+bool CanClaim() { return g_claimFn && g_jobs.claimSize; }
 void GameStr(std::uintptr_t a, char* out, size_t cap) {    // a std::string in the game (GCC layout: data, size, buffer)
     std::uint64_t n = *(std::uint64_t*)(a + 8);
     const char* p = *(const char**)a;
@@ -831,9 +518,12 @@ struct TaskRead { char name[128], sheet[256], mat[32]; float a[6]; bool done; fl
 bool ReadTask(std::uintptr_t t, std::uintptr_t st, TaskRead* r) {
     memset(r, 0, sizeof *r);
     __try {
-        memcpy(r->a, (void*)(t + g_jobs.area), 24);
-        GameStr(t + 8, r->name, sizeof r->name); GameStr(t + 0x28, r->sheet, sizeof r->sheet); GameStr(t + 0x88, r->mat, sizeof r->mat);
-        if (st) { r->done = *(std::uint8_t*)st != 0; r->prog = *(float*)(st + 4); }
+        const std::uint32_t area[5] = { g_jobs.x, g_jobs.z, g_jobs.width, g_jobs.length, g_jobs.yaw };
+        for (int i = 0; i < 5; i++) memcpy(&r->a[i], (void*)(t + area[i]), 4);
+        GameStr(t + g_jobs.name, r->name, sizeof r->name); GameStr(t + g_jobs.sheet, r->sheet, sizeof r->sheet); 
+        // the material is a text of its own, ended by a zero (a plain pointer, or a std::string's first field); may be null
+        if (const char* mat = *(const char* const*)(t + g_jobs.material)) strncpy_s(r->mat, sizeof r->mat, mat, _TRUNCATE);
+        if (st) { r->done = *(std::uint8_t*)st != 0; r->prog = *(float*)(st + g_jobs.progress); }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -855,17 +545,18 @@ int JobIndex(const char* want) {
 }
 int WorldJobs(void* L) {
     std::uintptr_t tb = 0, sb = 0;
-    int n = (int)SiteList(g_jobs.tasks, g_jobs.stride, &tb), ns = (int)SiteList(g_jobs.state, 0xA0, &sb);
+    int n = (int)SiteList(g_jobs.tasks, g_jobs.stride, &tb);
+    const int ns = g_jobs.stateSize ? (int)SiteList(g_jobs.state, g_jobs.stateSize, &sb) : 0;
     if (n > 256) n = 256;
     L_.createtable(L, n, 0);
     static TaskRead r;
     for (int i = 0; i < n; i++) {
-        if (!ReadTask(tb + (std::uintptr_t)i * g_jobs.stride, i < ns ? sb + (std::uintptr_t)i * 0xA0 : 0, &r)) break;
+        if (!ReadTask(tb + (std::uintptr_t)i * g_jobs.stride, i < ns ? sb + (std::uintptr_t)i * g_jobs.stateSize : 0, &r)) break;
         const char* name = r.name; const char* sheet = r.sheet; const char* mat = r.mat; float* a = r.a; bool done = r.done; float prog = r.prog;
-        if (g_doneRecs) {                              // the game's done record: the tick it was done, -1 while open
+        if (g_doneRecs && g_jobs.doneSize) {           // the game's done record: the tick it was done, -1 while open
             std::uintptr_t rb = 0; std::int32_t at = -1;
-            if (SiteList(g_doneRecs, 0x14, &rb) > (std::uint64_t)i) {
-                __try { at = *(std::int32_t*)(rb + (std::uintptr_t)i * 0x14); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+            if (SiteList(g_doneRecs, g_jobs.doneSize, &rb) > (std::uint64_t)i) {
+                __try { at = *(std::int32_t*)(rb + (std::uintptr_t)i * g_jobs.doneSize); } __except (EXCEPTION_EXECUTE_HANDLER) {}
                 done = at >= 0;
             }
         }
@@ -908,7 +599,7 @@ struct InfoField { const char* name; bool isBool; std::uint32_t slot; };
 InfoField g_info[] = { { "running", true }, { "occupied", true }, { "stalled", true }, { "towing", true },
                        { "rpm", false }, { "speed", false }, { "forward_speed", false }, { "throttle", false },
                        { "load", false }, { "wet", false } };
-std::uint32_t g_cbFn = 0;   // lua_callbacks-like: returns where the script's context pointer is kept
+std::uint32_t g_cbFn = 0;   // lua_callbacks: returns where the script's context pointer is kept
 void FindInfo() {
     auto reg = FindReg("lever", "pressed");
     int found = 0;
@@ -916,7 +607,6 @@ void FindInfo() {
         std::uint32_t fn = RegFn(reg, f.name);
         if (!fn) continue;
         for (std::uint32_t i = fn; i < fn + 0x40; i++) {
-            if (!g_cbFn && g_ib[i] == 0xE8) { std::int32_t d; memcpy(&d, g_ib + i + 1, 4); g_cbFn = i + 5 + d; }
             std::uint8_t mr = g_ib[i + 1];   // call [reg + disp]: FF /2, no SIB
             if (g_ib[i] == 0xFF && (mr & 0xF8) == 0x50 && mr != 0x54) { f.slot = g_ib[i + 2]; break; }
             if (g_ib[i] == 0xFF && (mr & 0xF8) == 0x90 && mr != 0x94) { memcpy(&f.slot, g_ib + i + 2, 4); break; }
@@ -1072,234 +762,106 @@ int WorldNearest(void* L) {
 }
 
 
-// ---- terrain edits: the ground is a grid of 32-byte cells (4 layers: material ids as bytes at +0x0C, thicknesses
-// as floats at +0x10; the height is their sum). GetCell gives a cell's current record (an edit's, else the base
-// array's), SetCell queues a new record the way the game's own edits do (it marks the tile for the mesh, physics
-// and the other players). The grid's place in the site comes from the ground-height code the machines carry.
-// The grid's fields sit g_gridShift further on newer games (0 up to 5c25, 0x18 on 4b79): read from GetCell's own
-// "div dword ptr [rcx + width]", 0x9C on the older ones.
-std::uint32_t g_getCell = 0, g_setCell = 0, g_gridOff = 0, g_gridShift = 0;
+// ---- terrain edits: the ground is a grid of 32-byte cells: the bottom's height (float) at +0, then 4 layers, material ids as
+// bytes and thicknesses as floats; the height is the bottom plus the layers. GetCell gives a cell's current record (an
+// edit's, else the base array's), SetCell queues a new record the way the game's own edits do (it marks the tile for the
+// mesh, physics and the other players). The grid and its fields are places in the site.
+std::uint32_t g_getCell = 0, g_setCell = 0, g_gridOff = 0;
+struct GridFields { std::uint32_t columns = 0, rows = 0, cell = 0, ox = 0, oz = 0, ids = 0, layers = 0; } g_gf;
 void FindTerrainEdit() {
-    // push rdi, rsi, rbx; mov r9, [rcx + disp32]; mov eax, edx; mov r8d, edx; xor edx, edx; div dword ptr [rcx + width]
-    static const std::uint8_t head[] = { 0x57, 0x56, 0x53, 0x4C, 0x8B, 0x89 };
-    static const std::uint8_t tail[] = { 0x89, 0xD0, 0x41, 0x89, 0xD0, 0x31, 0xD2, 0xF7, 0xB1 };
-    int hits = 0;
-    for (std::uint32_t i = g_textLo; i + 0x20 < g_textHi; i++) {
-        if (g_ib[i] != 0x57 || memcmp(g_ib + i, head, sizeof head) || memcmp(g_ib + i + 10, tail, sizeof tail)) continue;
-        std::uint32_t w; memcpy(&w, g_ib + i + 19, 4);
-        if (w < 0x9C || w > 0x19C) continue;
-        hits++; g_getCell = i; g_gridShift = w - 0x9C;
-    }
-    if (hits != 1) g_getCell = 0;
-    g_setCell = FuncUsing("ground: edit budget exceeded, dropping edit", 0x80);
-    // Staging3 aggregates the budget warning outside the cell writer.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id,"2d4db417ddf2") &&
-        g_getCell==0x8ECBF0 && !g_gridShift && g_textHi>0x906C40 &&
-        !memcmp(g_ib+0x906630,"\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x48",16) &&
-        !memcmp(g_ib+0x906C38,"\xE8\xF3\xF9\xFF\xFF",5)) {
-        g_setCell=0x906630;
-        g_gridOff=0x39D0;
-    }
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id,"a6b08be93651") &&
-        g_getCell==0x8FA430 && !g_gridShift && g_textHi>0x914480 &&
-        !memcmp(g_ib+0x913E70,"\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x48",16) &&
-        !memcmp(g_ib+0x914478,"\xE8\xF3\xF9\xFF\xFF",5)) {
-        g_setCell=0x913E70;
-        g_gridOff=0x39D0;
-    }
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id,"6b14b4017d86") &&
-        g_getCell==0x9045B0 && !g_gridShift && g_textHi>0x91E600 &&
-        !memcmp(g_ib+0x91DFF0,"\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x48",16) &&
-        !memcmp(g_ib+0x91E5F8,"\xE8\xF3\xF9\xFF\xFF",5)) {
-        g_setCell=0x91DFF0;
-        g_gridOff=0x39F0;
-    }
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id,"8bc760ee0dcf") &&
-        g_getCell==0x8F9FB0 && !g_gridShift && g_textHi>0x914B80 &&
-        !memcmp(g_ib+0x914620,"\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x48",16) &&
-        !memcmp(g_ib+0x914B78,"\xE8\xA3\xFA\xFF\xFF",5)) {
-        g_setCell=0x914620;
-        g_gridOff=0x3978;
-    }
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id,"c0b48cb517ec") &&
-        g_getCell==0x8D5B70 && !g_gridShift && g_textHi>0x8F0740 &&
-        !memcmp(g_ib+0x8F01E0,"\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x48",16) &&
-        !memcmp(g_ib+0x8F0738,"\xE8\xA3\xFA\xFF\xFF",5)) {
-        g_setCell=0x8F01E0;
-        g_gridOff=0x3198;
-    }
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id,"778e4f870e24") &&
-        g_getCell==0x8DD630 && !g_gridShift && g_textHi>0x8F8200 &&
-        !memcmp(g_ib+0x8F7CA0,"\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x48",16) &&
-        !memcmp(g_ib+0x8F81F8,"\xE8\xA3\xFA\xFF\xFF",5)) {
-        g_setCell=0x8F7CA0;
-        g_gridOff=0x1C48;
-    }
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "b9b1e6c63227") &&
-        g_getCell==0x8F4770 && !g_gridShift && g_textHi>0x90E840 &&
-        !memcmp(g_ib+0x90E2E0,"\x41\x57\x41\x56\x41\x55\x41\x54\x55\x57\x56\x53\x48\x83\xEC\x48",16) &&
-        !memcmp(g_ib+0x90E838,"\xE8\xA3\xFA\xFF\xFF",5)) {
-        g_setCell=0x90E2E0;
-        g_gridOff=0x1B58;
-    }
-    // 27700264 has a different GetCell prologue. Check the division by width and the SetCell caller.
-    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11")) {
-        g_getCell = g_setCell = g_gridOff = g_gridShift = 0;
-        if (g_textHi >= 0x8CAD2D &&
-            !memcmp(g_ib + 0x8B6410, "\x48\x83\xEC\x28\x89\xD0\x41\x89\xD1\x31\xD2\x49\x89\xC8\xF7\xB1\x9C\x00\x00\x00", 20) &&
-            !memcmp(g_ib + 0x8B6C00, "\x41\x57\x41\x56\x55\x57\x56\x53\x48\x83\xEC\x58\x0F\x11\x74\x24\x40", 17) &&
-            !memcmp(g_ib + 0x8CAD28, "\xE8\xD3\xBE\xFE\xFF", 5)) {
-            g_getCell = 0x8B6410;
-            g_setCell = 0x8B6C00;
-            g_gridOff = 0x1BB8;
-        }
-    }
-    Log("luau: terrain edits: get cell +0x%X, set cell +0x%X, grid fields +0x%X%s", g_getCell, g_setCell, g_gridShift,
-        g_getCell && g_setCell ? "" : ": NOT found, terrain.dig/fill/flatten are off");
+    g_gf = {};
+    const bool all = numbers::Part("terrain.dig/fill/flatten",
+        { { "ground.read_cell", &g_getCell }, { "ground.set_cell", &g_setCell }, { "world.ground", &g_gridOff },
+          { "site.columns", &g_gf.columns }, { "site.rows", &g_gf.rows }, { "site.cell", &g_gf.cell },
+          { "site.origin_x", &g_gf.ox }, { "site.origin_z", &g_gf.oz }, { "cell.materials", &g_gf.ids }, { "cell.layers", &g_gf.layers } }, Log);
+    // four ids and four thicknesses inside the record
+    if (!all || g_gf.ids > 32 - 4 || g_gf.layers > 32 - 16) { g_getCell = g_setCell = g_gridOff = 0; g_gf = {}; }
 }
-// the grid's offset in the site, read once from the height code (the invoker jumps to it; it takes the grid
-// with lea r10, [rcx + disp32])
 bool Grid(std::uintptr_t* grid) {
     if (!g_getCell || !g_setCell || !g_site) return false;
-    if (!g_gridOff) {
-        std::uintptr_t m = GroundCarrier();
-        if (!m) return false;
-        __try {
-            std::uintptr_t inv = *(std::uintptr_t*)(m + g_tf.hCall) - Base();
-            for (std::uint32_t i = (std::uint32_t)inv; i < inv + 0x20; i++) {
-                if (g_ib[i] != 0xE9) continue;
-                std::int32_t d; memcpy(&d, g_ib + i + 1, 4);
-                std::uint32_t t = i + 5 + d;
-                for (std::uint32_t j = t; j < t + 0x200; j++)
-                    if (g_ib[j] == 0x4C && g_ib[j + 1] == 0x8D && g_ib[j + 2] == 0x91) { memcpy(&g_gridOff, g_ib + j + 3, 4); break; }
-                break;
-            }
-        } __except (EXCEPTION_EXECUTE_HANDLER) {}
-        Log("luau: terrain edits: the grid at site+0x%X", g_gridOff);
-        if (!g_gridOff) return false;
-    }
     *grid = g_site + g_gridOff;
     return true;
 }
 struct GridInfo { std::uint32_t w, h; float cell; std::int32_t ox, oz; };
-bool ReadGrid(std::uintptr_t g, GridInfo* gi) {
-    g += g_gridShift;
+bool ReadGrid(std::uintptr_t site, GridInfo* gi) {
     __try {
-        gi->w = *(std::uint32_t*)(g + 0x9C); gi->h = *(std::uint32_t*)(g + 0xA0); gi->cell = *(float*)(g + 0xAC);
-        gi->ox = *(std::int32_t*)(g + 0xBC); gi->oz = *(std::int32_t*)(g + 0xC0);
+        gi->w = *(std::uint32_t*)(site + g_gf.columns); gi->h = *(std::uint32_t*)(site + g_gf.rows);
+        gi->cell = *(float*)(site + g_gf.cell);
+        gi->ox = *(std::int32_t*)(site + g_gf.ox); gi->oz = *(std::int32_t*)(site + g_gf.oz);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return gi->w && gi->h && gi->w <= 16384 && gi->h <= 16384 && gi->cell > 0.01f && gi->cell < 100.0f;
 }
 // ---- water: a depth in metres per ground cell, in a float array the grid points to (indexed like the terrain cells).
 // The game's own writer SetWater(grid, cell, depth) queues a change, and drops writes once 0x20000 changes are queued;
-// the loader stops at half of that, to leave room for the game's own. Two layouts, each found by its bytes:
-// - Hash (8bc760ee0dcf, c0b48cb517ec, 778e4f870e24, b9b1e6c63227): depths at grid+0x1E0; the queued changes are a
-//   node hash with buckets at +0x1F8, the bucket count at +0x200 and the number of changes (64-bit) at +0x210
-// - Map (d92831bb5c11): depths at grid+0x1C8; the queued changes are an open-addressing map at +0x1E0 (keys at +0,
-//   count (32-bit) at +8, slots at +0x10, capacity at +0x18) with the values (floats) in a vector at +0x200. The game's
-//   own lookup Find(map, cell) gives the index into the values, or -1; it only reads
-// It is only on for the builds listed in FindWater; on any other build terrain.water is nil and terrain.add_water /
-// remove_water do nothing.
+// the loader stops at half of that, to leave room for the game's own. The queue has one of two forms, and the list for the
+// build has the rows of one of them:
+// - Hash (until Steam 27678834): a node hash, with its buckets, how many they are and the number of changes (64-bit)
+// - Map (since Steam 27700264): an open-addressing map (keys at +0, count (32-bit) at +8, slots at +0x10, capacity at
+//   +0x18) with the values (floats) in a vector of their own. The game's own lookup Find(map, cell) gives the index into
+//   the values, or -1; it only reads
+// Without those rows terrain.water is nil and terrain.add_water / remove_water do nothing. The same on two old builds that have
+// the rows: veilednet's loader leaves water off there, and so does ours.
 enum class WaterKind { None, Hash, Map };
+struct WaterFields { std::uint32_t depths = 0, changes = 0, buckets = 0, bucketCount = 0, map = 0, values = 0; } g_wf;
 WaterKind g_waterKind = WaterKind::None;
-std::uint32_t g_setWater = 0, g_waterDepths = 0, g_waterFind = 0;
+std::uint32_t g_setWater = 0, g_waterFind = 0;
 const std::uint32_t kWaterBudget = 0x20000;
 const double kWaterMax = 100.0;                            // metres: the most one call adds, and the most a cell is given
-bool HasBytes(std::uint32_t at, std::uint32_t len, const char* b, std::size_t n) {
-    for (std::uint32_t i = at; i + n <= at + len && i + n <= g_textHi; i++) if (!memcmp(g_ib + i, b, n)) return true;
-    return false;
-}
-// the water writer is found after the cell writer (0x6B0 after it on the Hash builds, 0xCF0 on d92831bb5c11) by its
-// own bytes: its start up to the budget test, and the grid fields it uses. Only for the builds listed here
 void FindWater() {
-    static const std::uint8_t hashPro[] = { 0x41,0x56, 0x41,0x55, 0x41,0x54, 0x55, 0x57, 0x56, 0x53, 0x48,0x83,0xEC,0x40,
-                                            0x49,0x89,0xCA, 0x48,0x8B,0x89,0x10,0x02,0x00,0x00,
-                                            0x89,0xD6, 0x49,0x89,0xF1, 0x48,0x81,0xF9,0xFF,0xFF,0x01,0x00 };
-    // push r14, rbp, rdi, rsi, rbx; sub rsp, 0x60; save xmm6/7; mov rbx, rcx; mov ecx, [rcx+0x1E8]; mov edi, edx;
-    // movups xmm6, xmm2; lea rbp, [rbx+0x1E0]; cmp ecx, 0x1ffff
-    static const std::uint8_t mapPro[] = { 0x41,0x56, 0x55, 0x57, 0x56, 0x53, 0x48,0x83,0xEC,0x60, 0x0F,0x11,0x74,0x24,0x40,
-                                           0x0F,0x11,0x7C,0x24,0x50, 0x48,0x89,0xCB, 0x8B,0x89,0xE8,0x01,0x00,0x00, 0x89,0xD7,
-                                           0x0F,0x10,0xF2, 0x48,0x8D,0xAB,0xE0,0x01,0x00,0x00, 0x81,0xF9,0xFF,0xFF,0x01,0x00 };
-    // the map lookup (no addresses in it, so the same bytes on any build that has it)
-    static const char kFind[] = "\x8B\x41\x08\x41\x89\xD0\x85\xC0\x74\x66\x8B\x41\x18\x4C\x8B\x51\x10\x44\x8D\x48\xFF\x89\xD0"
-                                "\x48\xBA\x15\x7C\x4A\x7F\xB9\x79\x37\x9E\x48\x0F\xAF\xC2\x48\x89\xC2\x48\xC1\xEA\x20\x48\x31\xC2"
-                                "\x44\x21\xCA\x89\xD0\x41\x8B\x04\x82\x85\xC0\x74\x34\x4C\x8B\x19";
-    static const char* hashBuilds[] = { "8bc760ee0dcf", "c0b48cb517ec", "778e4f870e24", "b9b1e6c63227", nullptr };
-    static const char* mapBuilds[] = { "d92831bb5c11", nullptr };
-    auto listed = [](const char* const* l) {
-        for (int i = 0; l[i]; i++) if (g_api && g_api->game_id && !strcmp(g_api->game_id, l[i])) return true;
-        return false;
-    };
-    auto scan = [](const std::uint8_t* pro, std::size_t n, std::uint32_t* at) {
-        int hits = 0;
-        for (std::uint32_t i = g_setCell; i + 0x500 < g_textHi && i < g_setCell + 0x2000; i++)
-            if (g_ib[i] == pro[0] && !memcmp(g_ib + i, pro, n)) { hits++; *at = i; }
-        return hits == 1;
-    };
-    std::uint32_t at = 0;
-    if (g_getCell && g_setCell && !g_gridShift && g_gridOff) {
-        if (listed(hashBuilds) && scan(hashPro, sizeof hashPro, &at) &&
-            HasBytes(at, 0x500, "\x4D\x8B\x82\x00\x02\x00\x00", 7) && HasBytes(at, 0x500, "\x49\x8B\x82\xF8\x01\x00\x00", 7) &&
-            HasBytes(at, 0x500, "\x41\xF7\xB2\x9C\x00\x00\x00", 7) && HasBytes(at, 0x500, "\x49\x8B\x82\xE0\x01\x00\x00", 7) &&
-            HasBytes(at, 0x500, "\x41\x83\x82\xDC\x01\x00\x00\x01", 8)) {
-            g_setWater = at; g_waterDepths = 0x1E0; g_waterKind = WaterKind::Hash;
-        } else if (listed(mapBuilds) && scan(mapPro, sizeof mapPro, &at) &&
-            HasBytes(at, 0x350, "\x48\x8B\x83\xC8\x01\x00\x00", 7) &&             // mov rax, [rbx+0x1C8]: the depths
-            HasBytes(at, 0x350, "\x48\x8B\x83\x00\x02\x00\x00", 7) &&             // mov rax, [rbx+0x200]: the values
-            HasBytes(at, 0x350, "\x83\x83\xC4\x01\x00\x00\x01", 7) &&             // add dword [rbx+0x1C4], 1: dropped
-            HasBytes(at, 0x350, "\xF7\xB3\x9C\x00\x00\x00", 6) &&                 // div dword [rbx+0x9C]: the width
-            g_ib[at + 0x34] == 0xE8) {                                            // call Find(map, cell) after the test
-            std::int32_t rel; memcpy(&rel, g_ib + at + 0x35, 4);
-            std::uint32_t f = at + 0x39 + rel;
-            if (f > g_textLo && f + sizeof kFind < g_textHi && !memcmp(g_ib + f, kFind, sizeof kFind - 1)) {
-                g_setWater = at; g_waterDepths = 0x1C8; g_waterFind = f; g_waterKind = WaterKind::Map;
-            }
-        }
+    g_wf = {}; g_waterKind = WaterKind::None; g_setWater = g_waterFind = 0;
+    if (!g_setCell) return;                                // the ground's own line in the log says what is missing
+    const std::string_view id = g_api && g_api->version >= 3 && g_api->game_id ? g_api->game_id : "";
+    if (id == "a6b08be93651" || id == "6b14b4017d86") {    // 27427751, 27489676
+        Log("terrain.water: off on this build of the game, as in veilednet's loader");
+        return;
     }
-    Log("luau: terrain water: set depth game+0x%X, depths at grid+0x%X%s", g_setWater, g_waterDepths,
-        g_setWater ? "" : ": NOT found, terrain.water / add_water / remove_water are off");
+    const bool map = numbers::Has("water.map");
+    const bool all = map
+        ? numbers::Part("terrain.water", { { "ground.set_water", &g_setWater }, { "water.depths", &g_wf.depths }, { "water.map", &g_wf.map },
+              { "water.map_count", &g_wf.changes }, { "water.values", &g_wf.values }, { "water.find", &g_waterFind } }, Log)
+        : numbers::Part("terrain.water", { { "ground.set_water", &g_setWater }, { "water.depths", &g_wf.depths },
+              { "water.changes", &g_wf.changes }, { "water.buckets", &g_wf.buckets }, { "water.bucket_count", &g_wf.bucketCount } }, Log);
+    if (all) g_waterKind = map ? WaterKind::Map : WaterKind::Hash;
+    else { g_wf = {}; g_setWater = g_waterFind = 0; }
 }
 bool WaterArray(std::uintptr_t g, float** a) {
-    if (!g_waterDepths) return false;
-    __try { *a = *(float**)(g + g_waterDepths); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    if (!g_wf.depths) return false;
+    __try { *a = *(float**)(g + g_wf.depths); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return *a != nullptr;
 }
 // how many changes the game has queued, or false when it cannot be read
 bool WaterQueued(std::uintptr_t g, std::uint64_t* n) {
     __try {
-        if (g_waterKind == WaterKind::Hash) { *n = *(std::uint64_t*)(g + 0x210); return true; }
-        if (g_waterKind == WaterKind::Map) { *n = *(std::uint32_t*)(g + 0x1E8); return true; }
+        if (g_waterKind == WaterKind::Hash) { *n = *(std::uint64_t*)(g + g_wf.changes); return true; }
+        if (g_waterKind == WaterKind::Map) { *n = *(std::uint32_t*)(g + g_wf.changes); return true; }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return false;
 }
-// the change the writer has queued for a cell that the depth array does not show yet. Hash: a node is { next at +0,
-// cell (uint32) at +8, depth (float) at +0xC }, bucket = cell % count, each bucket holding the node before its first.
-// Map: the game's own Find
+// the change the writer has queued for a cell that the depth array does not show yet. Hash: bucket = cell % count, each
+// bucket holding the node before its first. Map: the game's own Find
+struct WaterNode { WaterNode* next; std::uint32_t cell; float depth; };
 bool WaterPending(std::uintptr_t g, std::uint32_t cell, float* depth) {
     __try {
         if (g_waterKind == WaterKind::Map) {
-            if (!*(std::uint32_t*)(g + 0x1E8)) return false;
+            if (!*(std::uint32_t*)(g + g_wf.changes)) return false;
             using FindFn = std::uint32_t (*)(std::uintptr_t, std::uint32_t);
-            std::uint32_t i = ((FindFn)(Base() + g_waterFind))(g + 0x1E0, cell);
+            std::uint32_t i = ((FindFn)(Base() + g_waterFind))(g + g_wf.map, cell);
             if (i == 0xFFFFFFFFu) return false;
-            float* v = *(float**)(g + 0x200);
+            float* v = *(float**)(g + g_wf.values);
             if (!v) return false;
             *depth = v[i];
             return true;
         }
         if (g_waterKind != WaterKind::Hash) return false;
-        std::uint64_t nb = *(std::uint64_t*)(g + 0x200);
-        std::uintptr_t* buckets = *(std::uintptr_t**)(g + 0x1F8);
-        if (!nb || !buckets || !*(std::uint64_t*)(g + 0x210)) return false;
-        std::uint64_t b = cell % nb;
-        std::uintptr_t prev = buckets[b];
-        if (!prev) return false;
+        std::uint64_t nb = *(std::uint64_t*)(g + g_wf.bucketCount);
+        WaterNode** buckets = *(WaterNode***)(g + g_wf.buckets);
+        if (!nb || !buckets || !*(std::uint64_t*)(g + g_wf.changes)) return false;
+        const std::uint64_t b = cell % nb;
+        if (!buckets[b]) return false;
         int guard = 0;
-        for (std::uintptr_t n = *(std::uintptr_t*)prev; n && guard++ < 0x40000; ) {
-            if (*(std::uint32_t*)(n + 8) == cell) { *depth = *(float*)(n + 0xC); return true; }
-            std::uintptr_t nx = *(std::uintptr_t*)n;
-            if (!nx || *(std::uint32_t*)(nx + 8) % nb != b) return false;   // the next node is in another bucket
-            n = nx;
+        for (const WaterNode* n = buckets[b]->next; n && guard++ < 0x40000; n = n->next) {
+            if (n->cell % nb != b) return false;           // that node is in another bucket
+            if (n->cell == cell) { *depth = n->depth; return true; }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return false;
@@ -1322,7 +884,7 @@ bool WaterSessionRefused(const char* fn) {
 bool WaterAt(double x, double z, double* depth) {
     std::uintptr_t g; GridInfo gi; float* a;
     if (!std::isfinite(x) || !std::isfinite(z)) return false;
-    if (!g_setWater || !Grid(&g) || !ReadGrid(g, &gi) || !WaterArray(g, &a)) return false;
+    if (!g_setWater || !Grid(&g) || !ReadGrid(g_site, &gi) || !WaterArray(g, &a)) return false;
     int ix = (int)std::floor(x / gi.cell) - gi.ox, iz = (int)std::floor(z / gi.cell) - gi.oz;
     if (ix < 0 || iz < 0 || ix >= (int)gi.w || iz >= (int)gi.h) return false;
     std::uint32_t idx = (std::uint32_t)iz * gi.w + (std::uint32_t)ix;
@@ -1336,7 +898,7 @@ bool WaterAt(double x, double z, double* depth) {
 // cell add up. A pond refills taken cells, so a repeated call is needed
 double WaterNow(double x, double z, double radius, double amount, bool add) {
     std::uintptr_t g; GridInfo gi; float* a;
-    if (!g_setWater || WaterSessionOff() || !Grid(&g) || !ReadGrid(g, &gi) || !WaterArray(g, &a)) return 0;
+    if (!g_setWater || WaterSessionOff() || !Grid(&g) || !ReadGrid(g_site, &gi) || !WaterArray(g, &a)) return 0;
     if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(radius) || !(radius > 0)) return 0;
     if (!(amount > 0) || !std::isfinite(amount)) return 0;
     if (radius > 12) radius = 12;
@@ -1417,7 +979,7 @@ void ApplyHeldEdits() {
 double EditNow(double x, double z, double radius, double amount, Shape shape, int material) {
     if (shape == Shape::WaterAdd || shape == Shape::WaterRemove) return WaterNow(x, z, radius, amount, shape == Shape::WaterAdd);
     std::uintptr_t g; GridInfo gi;
-    if (!Grid(&g) || !ReadGrid(g, &gi)) return 0;
+    if (!Grid(&g) || !ReadGrid(g_site, &gi)) return 0;
     if (radius > 12) radius = 12;
     using GetFn = std::uint8_t* (*)(std::uintptr_t, std::uint32_t);
     using SetFn = void (*)(std::uintptr_t, std::uint32_t, const void*);
@@ -1434,18 +996,19 @@ double EditNow(double x, double z, double radius, double amount, Shape shape, in
         std::uint32_t idx = (std::uint32_t)iz * gi.w + (std::uint32_t)ix;
         std::uint8_t c[32];
         __try { std::uint8_t* p = get(g, idx); if (!p) continue; memcpy(c, p, 32); } __except (EXCEPTION_EXECUTE_HANDLER) { return total; }
-        float* th = (float*)(c + 0x10);
-        double now = th[0] + th[1] + th[2] + th[3], want = now;
+        float* th = (float*)(c + g_gf.layers);
+        float bottom; memcpy(&bottom, c, 4);
+        double now = (double)bottom + th[0] + th[1] + th[2] + th[3], want = now;
         if (shape == Shape::Dig) want = now - amount * edge;
         else if (shape == Shape::Fill) want = now + amount * edge;
         else want = now + (amount - now) * edge;
-        if (want < 0) want = 0;
+        if (want < bottom) want = bottom;                   // no layer can go below none
         double diff = want - now;
         if (std::fabs(diff) < 1e-4) continue;
         if (diff > 0) {                                   // onto the top layer (or a new one of `material`)
             int top = 3; while (top > 0 && th[top] <= 0) top--;
-            if (material >= 0 && material < 256 && c[0x0C + top] != material && th[top] > 0 && top < 3) { top++; c[0x0C + top] = (std::uint8_t)material; }
-            else if (material >= 0 && material < 256 && th[top] <= 0) c[0x0C + top] = (std::uint8_t)material;
+            if (material >= 0 && material < 256 && c[g_gf.ids + top] != material && th[top] > 0 && top < 3) { top++; c[g_gf.ids + top] = (std::uint8_t)material; }
+            else if (material >= 0 && material < 256 && th[top] <= 0) c[g_gf.ids + top] = (std::uint8_t)material;
             th[top] += (float)diff;
         } else {                                          // off the top, down through the layers
             double left = -diff;
@@ -2030,19 +1593,22 @@ int Markers(MarkerOut* out, int max, float w, float h) {
 }
 int CompleteNow(std::uintptr_t site, const char* name) {
     int i = JobIndex(name);
-    if (!g_claimFn || !site || i < 0) return -1;
-    struct Claim { std::uint32_t task; std::uint8_t done, pad[3]; float amount; } c = { (std::uint32_t)i, 1, {}, 0 };
+    if (!g_claimFn || !g_jobs.claimSize || !site || i < 0) return -1;
+    alignas(8) std::uint8_t c[kClaimRoom] = {};           // the amount in it stays 0
+    const std::uint32_t task = (std::uint32_t)i;
+    memcpy(c, &task, sizeof task); c[g_jobs.claimDone] = 1;
     // the game's list of claims: first, end, room for (8bc760ee0dcf: first, how many, room for)
-    struct { Claim* b; std::uintptr_t e, cap; } v = { &c, ml::ListsCounted() ? 1 : (std::uintptr_t)(&c + 1), ml::ListsCounted() ? 1 : (std::uintptr_t)(&c + 1) };
+    const std::uintptr_t end = ml::ListsCounted() ? 1 : (std::uintptr_t)(c + g_jobs.claimSize);
+    struct { std::uint8_t* b; std::uintptr_t e, cap; } v = { c, end, end };
     __try { ((void (*)(std::uintptr_t, int, void*))(Base() + g_claimFn))(site, 0, &v); }
     __except (EXCEPTION_EXECUTE_HANDLER) { Log("luau: world.complete_job(\"%s\"): failed", name); return -1; }
     // a kind the game measures from the ground refuses a claim: its done record (tick, done) written as the claim
     // step writes it, when still empty
     std::uintptr_t rb = 0; std::int32_t tick = 0;
-    if (SiteList(g_doneRecs, 0x14, &rb) > (std::uint64_t)i && ReadSite(g_sf.tick, &tick, 4)) {
+    if (g_jobs.doneSize && SiteList(g_doneRecs, g_jobs.doneSize, &rb) > (std::uint64_t)i && ReadSite(g_sf.tick, &tick, 4)) {
         __try {
-            std::uintptr_t r = rb + (std::uintptr_t)i * 0x14;
-            if (*(std::int32_t*)r < 0) { *(std::int32_t*)r = tick; *(std::uint8_t*)(r + 4) = 1; *(std::uint64_t*)(r + 8) = 0; }
+            std::uintptr_t r = rb + (std::uintptr_t)i * g_jobs.doneSize;
+            if (*(std::int32_t*)r < 0) { *(std::int32_t*)r = tick; *(std::uint8_t*)(r + g_jobs.done) = 1; *(std::uint64_t*)(r + g_jobs.clears) = 0; }
             Log("luau: world.complete_job(\"%s\"): task %d done at tick %d", name, i, *(std::int32_t*)r);
         } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
     }
@@ -2084,130 +1650,62 @@ void InitSession(std::uint8_t* game, void (*log)(const char*, ...), const MLApi*
     FindSession();
 }
 
-bool Init(std::uint8_t* game, void (*log)(const char*, ...), const MLApi* api) {
-    auto mathR = FindReg("abs", "acos");
-    auto baseR = FindReg("assert", "error");
-    auto strR = FindReg("byte", "char");
-    if (!strR) strR = FindReg("len", "lower");
-    auto tabR = FindReg("concat", "foreach");
-    auto bufR = FindReg("create", "fromstring");
-    auto vecR = FindReg("create", "magnitude");
-    if (!mathR || !baseR || !tabR || !bufR || !vecR) {
-        Log("luau: the game's Luau libraries were not found (math %d base %d table %d buffer %d vector %d): no Luau for mods",
-            !!mathR, !!baseR, !!tabR, !!bufR, !!vecR);
-        return false;
+// Luau's C functions out of the list; false, and one line, when one is missing.
+bool FindApi() {
+    g_lua = {};
+    struct One { const char* name; void* to; };
+#define LUA(n) { "lua." #n, &g_lua.n }
+    const One all[] = { LUA(gettop), LUA(settop), LUA(type), { "lua.typename", &g_lua.typename_ }, LUA(pushvalue), LUA(pushnil),
+        LUA(pushnumber), LUA(pushinteger), LUA(pushboolean), LUA(pushstring), LUA(pushlstring), LUA(pushvector), LUA(pushcclosurek),
+        LUA(createtable), LUA(getfield), LUA(setfield), LUA(rawget), LUA(rawset), LUA(toboolean), LUA(checknumber), LUA(checkinteger),
+        LUA(checklstring), LUA(checktype), LUA(checkany), LUA(tolstring), LUA(error) };
+#undef LUA
+    static_assert(sizeof all / sizeof all[0] == sizeof g_lua / sizeof(void*), "every function of MLLuau has its name");
+    for (const One& f : all) {
+        std::uint32_t at = 0;
+        if (!numbers::Get(f.name, at) || !at) {
+            Log("luau: no Luau for mods, the list for this build of the game has no %s", f.name);
+            g_lua = {};
+            return false;
+        }
+        const std::uint8_t* fn = g_ib + at;
+        memcpy(f.to, &fn, sizeof fn);
     }
-    std::uint32_t abs_ = RegFn(mathR, "abs"), type_ = RegFn(baseR, "type"), tostr = RegFn(baseR, "tostring"),
-        rawget_ = RegFn(baseR, "rawget"), rawset_ = RegFn(baseR, "rawset"), assert_ = RegFn(baseR, "assert"),
-        tcreate = RegFn(tabR, "create"), frozen = RegFn(tabR, "isfrozen"), foreach_ = RegFn(tabR, "foreach"),
-        btostr = RegFn(bufR, "tostring"), vcreate = RegFn(vecR, "create"), blen = RegFn(bufR, "len");
-    std::uint32_t
-        checknumber = CallN(abs_, 1), pushnumber = CallN(abs_, 2),
-        checkany = CallN(type_, 1), type = CallN(type_, 2), typename_ = CallN(type_, 3), pushstring = CallN(type_, 4),
-        tolstring = CallN(tostr, 2),
-        checktype = CallN(rawget_, 1), settop = CallN(rawget_, 3), rawget = CallN(rawget_, 4),
-        rawset = CallN(rawset_, 5),
-        toboolean = CallN(assert_, 2), error = CallN(assert_, 4),
-        checkinteger = CallN(tcreate, 1), createtable = CallN(tcreate, 3),
-        pushboolean = CallN(frozen, 3),
-        pushvalue = CallN(foreach_, 4), pushnil = CallN(foreach_, 3),
-        pushlstring = CallN(btostr, 2),
-        pushvector = CallN(vcreate, 4);
-    (void)blen;
-    // cross-checks: the same function seen from a second library function
-    bool ok = checknumber == CallN(vcreate, 2) && checktype == CallN(frozen, 1) && type == CallN(tcreate, 2) &&
-         checkany == CallN(rawget_, 2) && settop == CallN(rawset_, 4) && pushvalue == CallN(foreach_, 5);
-
-    // the game's script set-up and its luaL_sandbox call
-    std::uint32_t setup = FuncUsing("dig.handles", 0x200);
-    auto calls = Calls(setup);
-    std::uint32_t pushcclosurek = calls.size() > 5 ? calls[0].second : 0;
-    std::uint32_t setfield = 0, getfield = 0, sandboxSite = 0, sandbox = 0;
-    // in the set-up: pushcclosurek, pushstring, call (each library), then pushnil + setfield (os, io, ...), then
-    // getfield ("table")
-    for (std::size_t i = 0; i + 1 < calls.size(); i++)
-        if (calls[i].second == pushnil && !setfield) setfield = calls[i + 1].second;
-    for (std::size_t i = 4; i < calls.size(); i++) {
-        std::uint32_t t = calls[i].second;
-        if (setfield && !getfield && t != setfield && t != pushnil && t != pushcclosurek && t != pushstring &&
-            t != settop && calls[i - 1].second == setfield) getfield = t;
-    }
-    // the set-up ends: luaL_sandbox(L); luaL_sandboxthread(lua_newthread(L)). luaL_sandbox starts with lua_pushnil.
-    if (calls.size() >= 3 && CallN(calls[calls.size() - 3].second, 1) == pushnil) {
-        sandboxSite = calls[calls.size() - 3].first; sandbox = calls[calls.size() - 3].second;
-    }
-    ok = ok && pushcclosurek && setfield && getfield && sandbox && calls.size() > 1 && calls[1].second == pushstring;
-    Log("luau: math.abs +0x%X, set-up +0x%X, luaL_sandbox +0x%X called at +0x%X; API %s", abs_, setup, sandbox, sandboxSite,
-        ok ? "found and checked" : "NOT consistent");
-    Log("luau: pushnumber +0x%X checknumber +0x%X pushstring +0x%X setfield +0x%X getfield +0x%X createtable +0x%X "
-        "settop +0x%X pushvalue +0x%X pushcclosurek +0x%X tolstring +0x%X pushvector +0x%X", pushnumber, checknumber,
-        pushstring, setfield, getfield, createtable, settop, pushvalue, pushcclosurek, tolstring, pushvector);
-    if (!ok) return false;
-
-    g_lua.gettop = nullptr;
-    // lua_gettop is tiny and inlined in most places; vector.create calls it first
-    std::uint32_t gettop = CallN(vcreate, 1);
-    g_lua.gettop = As<int (*)(void*)>(gettop);
-    g_lua.settop = As<void (*)(void*, int)>(settop);
-    g_lua.type = As<int (*)(void*, int)>(type);
-    g_lua.typename_ = As<const char* (*)(void*, int)>(typename_);
-    g_lua.pushvalue = As<void (*)(void*, int)>(pushvalue);
-    g_lua.pushnil = As<void (*)(void*)>(pushnil);
-    g_lua.pushnumber = As<void (*)(void*, double)>(pushnumber);
-    g_lua.pushinteger = As<void (*)(void*, int)>(CallN(RegFn(strR, "len"), 2));
-    g_lua.pushboolean = As<void (*)(void*, int)>(pushboolean);
-    g_lua.pushstring = As<void (*)(void*, const char*)>(pushstring);
-    g_lua.pushlstring = As<void (*)(void*, const char*, size_t)>(pushlstring);
-    g_lua.pushvector = As<void (*)(void*, float, float, float)>(pushvector);
-    g_lua.pushcclosurek = As<void (*)(void*, int (*)(void*), const char*, int, void*)>(pushcclosurek);
-    g_lua.createtable = As<void (*)(void*, int, int)>(createtable);
-    g_lua.getfield = As<void (*)(void*, int, const char*)>(getfield);
-    g_lua.setfield = As<void (*)(void*, int, const char*)>(setfield);
-    g_lua.rawget = As<void (*)(void*, int)>(rawget);
-    g_lua.rawset = As<void (*)(void*, int)>(rawset);
-    g_lua.toboolean = As<int (*)(void*, int)>(toboolean);
-    g_lua.checknumber = As<double (*)(void*, int)>(checknumber);
-    g_lua.checkinteger = As<int (*)(void*, int)>(checkinteger);
-    g_lua.checklstring = As<const char* (*)(void*, int, size_t*)>(CallN(RegFn(strR, "len"), 1));
-    g_lua.checktype = As<void (*)(void*, int, int)>(checktype);
-    g_lua.checkany = As<void (*)(void*, int)>(checkany);
-    g_lua.tolstring = As<const char* (*)(void*, int, size_t*)>(tolstring);
-    g_lua.error = As<int (*)(void*, const char*, ...)>(error);
-    for (void** p = (void**)&g_lua; p < (void**)(&g_lua + 1); p++)
-        if (!*p) { Log("luau: one of the C API functions was not found (slot %d): no Luau for mods", (int)(p - (void**)&g_lua)); return false; }
-    g_ready = true;
+    return true;
+}
+// Every number of this file. False: the game's Luau is not in the list, so mods get none.
+std::uint32_t g_sandboxSite = 0, g_sandboxFn = 0;
+bool ReadNumbers() {
     FindSiteFields();
     FindTerrain();
     FindTerrainEdit();
     FindWater();
     FindJobs();
-    {   std::uint32_t l = LeaOfPrefix("mission: task %u, %s, done by player"), b = 0, e = 0;
-        if (l && FuncOf(l, &b, &e)) {
-            g_claimFn = b;
-            for (std::uint32_t i = b; i + 20 < e; i++)
-                if (g_ib[i] == 0x48 && g_ib[i + 1] == 0x2B && g_ib[i + 2] == 0x81 && !memcmp(g_ib + i + 9, "\xCD\xCC\xCC\xCC\xCC\xCC\xCC\xCC", 8)) {
-                    memcpy(&g_doneRecs, g_ib + i + 3, 4); break;
-                }
-            // 8bc760ee0dcf: the two counts compared: mov rax, [rcx + tasks + 8]; cmp [rcx + records + 8], rax
-            for (std::uint32_t i = b; i + 14 < e && !g_doneRecs && g_jobs.tasks; i++) {
-                std::uint32_t t; memcpy(&t, g_ib + i + 3, 4);
-                if (!memcmp(g_ib + i, "\x48\x8B\x81", 3) && t == g_jobs.tasks + 8 && !memcmp(g_ib + i + 7, "\x48\x39\x81", 3)) {
-                    memcpy(&g_doneRecs, g_ib + i + 10, 4); g_doneRecs -= 8;
-                }
-            }
-        }
-        Log("luau: world.complete_job: game+0x%X, done records site+%s%s", g_claimFn, site_field::Text(g_doneRecs).s, g_claimFn ? "" : " (not found: off)");
-    }
-    Log("luau: world.jobs: tasks at site+%s, state at site+%s%s", site_field::Text(g_jobs.tasks).s, site_field::Text(g_jobs.state).s, g_jobs.tasks ? "" : " (not found: world.jobs is empty)");
-    {   // the game's machine removal: the function with "remove: %s%s at tick"
-        std::uint32_t l = LeaOfPrefix("remove: %s%s at tick"), b = 0, e = 0;
-        if (l && FuncOf(l, &b, &e)) g_removeFn = b;
-        Log("luau: world.remove: game+0x%X%s", g_removeFn, g_removeFn ? "" : " (not found: world.remove is off)");
-    }
+    g_claimFn = g_doneRecs = g_removeFn = g_sandboxSite = g_sandboxFn = 0;
+    numbers::Get("jobs.claim", g_claimFn);
+    g_doneRecs = numbers::Object("world.jobs' done records", "site.task_done", "site.progress", "progress.done_ticks", Log);
+    numbers::Get("machine.remove", g_removeFn);
+    g_cbFn = 0;
+    numbers::Part("world.info", { { "lua.callbacks", &g_cbFn } }, Log);   // lua_callbacks(L): its first field is the script's context
+    Log("luau: world.complete_job: game+0x%X, done records site+%s%s", g_claimFn, site_field::Text(g_doneRecs).s,
+        !g_claimFn ? " (not found: off)" : !g_jobs.tasks ? " (off: the job list was not found)"
+        : g_jobs.claimSize ? "" : " (off: the claim record)");
+    Log("luau: world.jobs: tasks at site+%s, state at site+%s%s", site_field::Text(g_jobs.tasks).s, site_field::Text(g_jobs.state).s,
+        g_jobs.tasks ? "" : " (not found: world.jobs is empty)");
+    Log("luau: world.remove: game+0x%X%s", g_removeFn, g_removeFn ? "" : " (not found: world.remove is off)");
+    return numbers::Part("Luau for mods", { { "lua.sandbox_call", &g_sandboxSite }, { "lua.sandbox", &g_sandboxFn } }, Log) && FindApi();
+}
+
+bool Init(std::uint8_t* game, void (*log)(const char*, ...), const MLApi* api) {
+    if (log) Log = log;
+    g_ib = game; g_api = api;
+    Sections();                                            // IsFnStart and FindInfo look into the program's tables
+    if (!ReadNumbers()) return false;
+    g_ready = true;
     FindInfo();
 
     void* orig = nullptr;
-    if (!api || !api->HookCall("mod_loader", sandboxSite, sandbox, (void*)&OnSandbox, &orig)) {
+    if (!api || !api->HookCall("mod_loader", g_sandboxSite, g_sandboxFn, (void*)&OnSandbox, &orig)) {
         Log("luau: the game's luaL_sandbox call could not be hooked: mods' scripts get no loader libraries");
         return true;                                       // the C API still works for code mods
     }

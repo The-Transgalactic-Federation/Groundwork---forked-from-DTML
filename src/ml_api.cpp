@@ -1,5 +1,7 @@
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
 // sdk/modloader.h, the loader's side: what code mods get (see ml_api.h).
 #include "ml_api.h"
+#include "groundwork.h"
 #include "luau_bridge.h"
 #include "net.h"
 #include "inspector.h"
@@ -145,31 +147,40 @@ SRWLOCK g_toastLock = SRWLOCK_INIT;
 std::map<std::string, bool> g_mouse;
 std::mutex g_mouseLock;
 
+// A mod's text, cut off where our room ends: no more of it is read, for it may have no end.
+template <std::size_t N> void CopyText(char (&to)[N], const char* from) {
+    std::size_t n = 0;
+    if (from) for (; n < N - 1 && (to[n] = from[n]) != 0; n++) {}
+    to[n] = 0;
+}
 void ApiCard(const MLCard* c) {
     if (!c || !c->title) return;
+    // The mod's texts are read before the lock: a text that is none faults in here, and a lock held then would stop every picture.
+    CardBuf b;
+    CopyText(b.title, c->title);
+    CopyText(b.state, c->state);
+    CopyText(b.hint, c->hint);
+    const int keys = c->keys;
+    b.keys = keys < 0 ? 0 : keys > 3 ? 3 : keys;
+    for (int i = 0; i < b.keys; i++) {
+        CopyText(b.key[i], c->key[i]);
+        CopyText(b.what[i], c->what[i]);
+    }
     AcquireSRWLockExclusive(&g_cardLock);
     ULONGLONG now = GetTickCount64();
     CardBuf* slot = nullptr;
-    for (auto& b : g_cards) if (!strcmp(b.title, c->title)) slot = &b;            // the same card again: in place
-    if (!slot) for (auto& b : g_cards) if (now - b.seen > 300) { slot = &b; break; }
-    if (slot) {
-        CardBuf& b = *slot;
-        snprintf(b.title, sizeof b.title, "%s", c->title);
-        snprintf(b.state, sizeof b.state, "%s", c->state ? c->state : "");
-        snprintf(b.hint, sizeof b.hint, "%s", c->hint ? c->hint : "");
-        b.keys = c->keys < 0 ? 0 : c->keys > 3 ? 3 : c->keys;
-        for (int i = 0; i < b.keys; i++) {
-            snprintf(b.key[i], sizeof b.key[i], "%s", c->key[i] ? c->key[i] : "");
-            snprintf(b.what[i], sizeof b.what[i], "%s", c->what[i] ? c->what[i] : "");
-        }
-        b.seen = now;
-    }
+    for (auto& s : g_cards) if (!strcmp(s.title, b.title)) slot = &s;              // the same card again: in place, by the title as it is kept
+    if (!slot) for (auto& s : g_cards) if (now - s.seen > 300) { slot = &s; break; }
+    b.seen = now;
+    if (slot) *slot = b;
     ReleaseSRWLockExclusive(&g_cardLock);
 }
 void ApiToast(const char* t) {
     if (!t || !*t) return;
+    char text[sizeof g_toast] = "";
+    CopyText(text, t);                                    // before the lock, as a card's
     AcquireSRWLockExclusive(&g_toastLock);
-    snprintf(g_toast, sizeof g_toast, "%s", t);
+    memcpy(g_toast, text, sizeof g_toast);
     g_toastId++;
     ReleaseSRWLockExclusive(&g_toastLock);
 }
@@ -184,12 +195,15 @@ int ApiImGui(MLImGui* out) { return out && kit::spawner::ImGuiInfo(out) ? 1 : 0;
 float ApiNoticeBottom() { return ModLoaderNoticeBottom(); }
 
 // ---- the site
+// A mod's stack can end inside of these too: that fault goes on to the guard round the mod (gw::Ours), any other is no answer.
 template <class T> T At(std::uintptr_t a) { return *(const T*)a; }
-// the site's figures for this build (ml::SetSite): the kit build's by default
-struct SiteOffsets { bool known = true; bool light = false; bool counted = false; std::uint32_t machines = 0x14EE0, seat = 0x152EC, player = 0x153B4, walkers = 0x14E10; };
+// the site's figures for this build, out of its list (ml::SetSite)
+struct SiteOffsets { bool known = false; bool light = false; bool counted = false; std::uint32_t machines = 0, seat = 0, player = 0, walkers = 0; };
 SiteOffsets g_site;
+std::uint32_t g_nameAt = 0;                                // kit.cpp sets it out of the list
 }  // namespace
 bool ListsCounted() { return g_site.counted; }
+void SetNameAt(std::uint32_t at) { g_nameAt = at; }
 std::uint64_t ListOf(std::uintptr_t at, std::size_t itemSize, std::uintptr_t* first) {
     const std::uintptr_t b = At<std::uintptr_t>(at), e = At<std::uintptr_t>(at + 8);
     *first = b;
@@ -206,16 +220,17 @@ std::uintptr_t MachineAt(std::uintptr_t s, std::int64_t n) {
 std::uintptr_t ControlledImpl(std::uintptr_t s) { return MachineAt(s, At<int>(s + g_site.seat)); }
 std::uintptr_t ApiControlled(std::uintptr_t s) {
     if (!s || !g_site.known) return 0;
-    __try { return ControlledImpl(s); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    __try { return ControlledImpl(s); } __except (gw::Ours(GetExceptionCode())) { return 0; }
 }
 // the local player's figure on foot (its number in the machine list: the player's plus the first figure's)
 std::uintptr_t WalkerImpl(std::uintptr_t s) { return MachineAt(s, (std::int64_t)At<std::int32_t>(s + g_site.player) + At<std::int64_t>(s + g_site.walkers)); }
 std::uintptr_t ApiWalker(std::uintptr_t s) {
-    __try { return WalkerImpl(s); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    __try { return WalkerImpl(s); } __except (gw::Ours(GetExceptionCode())) { return 0; }
 }
 bool MachPos(std::uintptr_t m, double c3[3]) {             // any machine's position (vtable slot PosSlot(): 22, 23 on 5c25, 24 on 4b79, 28 on 3c34)
     alignas(32) double c[4] = {};
-    __try { (*(void* (***)(double*, std::uintptr_t))m)[g_posSlot](c, m); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    if (g_posSlot < 0) return false;
+    __try { (*(void* (***)(double*, std::uintptr_t))m)[g_posSlot](c, m); } __except (gw::Ours(GetExceptionCode())) { return false; }
     if (!std::isfinite(c[0]) || !std::isfinite(c[1]) || !std::isfinite(c[2])) return false;
     c3[0] = c[0]; c3[1] = c[1]; c3[2] = c[2];
     return true;
@@ -224,7 +239,7 @@ int ApiPlayerPos(std::uintptr_t s, double xyz[3]) {
     if (!s || !xyz) return 0;
     if (!g_site.known) return 0;
     // on foot the controlled machine can be the figure itself: its vtable position is not where it stands (0, 0, 0 on
-    // 4b79), the game's own centre routine is
+    // 4b79), figure.pos is
     std::uintptr_t m = ApiControlled(s), w = ApiWalker(s);
     if (m && m != w && MachPos(m, xyz)) return 1;
     if (g_site.light) return kit::bring::FigureCentre(w, xyz) ? 1 : 0;
@@ -235,7 +250,8 @@ int ApiPlayerPos(std::uintptr_t s, double xyz[3]) {
 }
 int MachineNameImpl(std::uintptr_t m, char* out, int n) {
     struct Str { const char* p; std::uint64_t n; };
-    auto s = (const Str*)(m + 8);
+    if (!g_nameAt) return 0;
+    auto s = (const Str*)(m + g_nameAt);
     if (!s->p || s->n > 200) return 0;
     snprintf(out, (size_t)n, "%.*s", (int)s->n, s->p);
     return (int)s->n;
@@ -243,7 +259,7 @@ int MachineNameImpl(std::uintptr_t m, char* out, int n) {
 int ApiMachineName(std::uintptr_t m, char* out, int n) {
     if (!m || !out || n <= 0) return 0;
     out[0] = 0;
-    __try { return MachineNameImpl(m, out, n); } __except (EXCEPTION_EXECUTE_HANDLER) { out[0] = 0; return 0; }
+    __try { return MachineNameImpl(m, out, n); } __except (gw::Ours(GetExceptionCode())) { out[0] = 0; return 0; }
 }
 
 // for the inspector (inspector.cpp): the machine list, guarded
@@ -268,6 +284,7 @@ struct Span { std::uint8_t* at; std::size_t len; };
 std::vector<Span> g_loaderWrites;                        // the loader's own changes (kit.cpp, kit_board.cpp, loader.cpp)
 struct Hooked { std::uint32_t site, original; std::uint8_t* now; int mods; };   // now: where the call goes now; mods 0: only the loader
 std::vector<Hooked> g_hooked;
+std::vector<std::pair<HMODULE, std::uint32_t>> g_hookedBy;   // which DLL hooked which call
 std::mutex g_hookLock;
 std::uint8_t* g_stubs = nullptr;                          // 64 KB near the game: 16-byte jumps to the mods' functions
 std::size_t g_stubUsed = 0;
@@ -357,7 +374,12 @@ bool WriteRel(std::uint8_t* at, std::int32_t rel, const char*& how) {
 int ApiHookCall(const char* mod, std::uint32_t site, std::uint32_t expect, void* fn, void** orig) {
     const char* m = mod ? mod : "?";
     if (!fn || !orig) { Log("%s: HookCall at +0x%X: no function or no place for the original", m, site); return 0; }
-    { std::lock_guard<std::mutex> lk(g_subLock); if (HMODULE o = OwnerOf(fn)) g_hookOwners.insert(o); }
+    const HMODULE owner = OwnerOf(fn);
+    if (owner && gw::Uses(owner, site)) {                 // the old way and the new one at once: its rows would come twice
+        Log("%s: HookCall at +0x%X: it has joined Groundwork for that call: not hooked", m, site);
+        return 0;
+    }
+    { std::lock_guard<std::mutex> lk(g_subLock); if (owner) g_hookOwners.insert(owner); }
     std::lock_guard<std::mutex> lk(g_hookLock);
     std::uint32_t size = ImageSize();
     if (!InCode(site, 5) || expect >= size) {
@@ -394,6 +416,7 @@ int ApiHookCall(const char* mod, std::uint32_t site, std::uint32_t expect, void*
     }
     if (h) { h->now = stub; h->mods++; }
     else g_hooked.push_back({ site, expect, stub, 1 });
+    g_hookedBy.push_back({ owner, site });
     int n = h ? h->mods : 1;
     Log("%s: hooked the %s at dirttown.exe+0x%X (to +0x%X)%s, %s", m, at[0] == 0xE8 ? "call" : "jmp", site, expect,
         n > 1 ? ", after the mods that hooked it before" : h ? ", in front of the loader's event" : "", how);
@@ -402,6 +425,38 @@ int ApiHookCall(const char* mod, std::uint32_t site, std::uint32_t expect, void*
 
 MLApi g_api{};
 }  // namespace
+
+bool CallGoes(std::uint32_t site, std::uint32_t to) {
+    std::lock_guard<std::mutex> lk(g_hookLock);
+    if (!g_game || !InCode(site, 5) || to >= ImageSize()) return false;
+    const std::uint8_t* at = g_game + site;
+    for (auto& w : g_loaderWrites) if (at < w.at + w.len && w.at < at + 5) return false;
+    if (at[0] != 0xE8 && at[0] != 0xE9) return false;
+    for (auto& x : g_hooked) if (x.site == site) return x.original == to;
+    return at + 5 + *(const std::int32_t*)(at + 1) == g_game + to;
+}
+bool CallTarget(std::uint32_t site, std::uint32_t& to) {
+    std::lock_guard<std::mutex> lk(g_hookLock);
+    if (!g_game || !InCode(site, 5)) return false;
+    const std::uint8_t* at = g_game + site;
+    for (auto& w : g_loaderWrites) if (at < w.at + w.len && w.at < at + 5) return false;
+    if (at[0] != 0xE8 && at[0] != 0xE9) return false;
+    for (auto& x : g_hooked) if (x.site == site) { to = x.original; return true; }
+    const std::int64_t there = std::int64_t{ site } + 5 + *(const std::int32_t*)(at + 1);
+    if (there < 0 || there >= (std::int64_t)ImageSize()) return false;
+    to = (std::uint32_t)there;
+    return true;
+}
+bool HookCall(const char* who, std::uint32_t site, std::uint32_t to, void* fn, void** orig) { return ApiHookCall(who, site, to, fn, orig) != 0; }
+bool HookedBy(void* module, std::uint32_t site) {
+    std::lock_guard<std::mutex> lk(g_hookLock);
+    for (auto& x : g_hookedBy) if (x.first == (HMODULE)module && x.second == site) return true;
+    return false;
+}
+void KeepLoaded(const void* fn) {
+    std::lock_guard<std::mutex> lk(g_subLock);
+    if (HMODULE o = fn ? OwnerOf(fn) : nullptr) g_hookOwners.insert(o);
+}
 
 void Init(std::uint8_t* game, LogFn log) {
     if (log) Log = log;
@@ -465,6 +520,8 @@ void SetAvailable(int ev, bool on) { if (ev > 0 && ev < ML_EVENT_COUNT) g_avail[
 
 void Tick(std::uintptr_t site) {
     luau::SetSite(site);
+    gw::Watch(site);
+    gw::Step(site);
     Each(ML_TICK, [&](Sub& s) { C1(s, ML_TICK, site); });
 }
 void Frame(std::uintptr_t site) { Each(ML_FRAME, [&](Sub& s) { C1(s, ML_FRAME, site); }); }
@@ -500,7 +557,7 @@ bool DropModule(void* mv, std::string* why) {
     HMODULE m = (HMODULE)mv;
     {
         std::lock_guard<std::mutex> lk(g_subLock);
-        if (g_hookOwners.count(m)) { if (why) *why = "it hooked the game's code with HookCall, which cannot be undone"; return false; }
+        if (g_hookOwners.count(m)) { if (why) *why = "it hooked the game's code with HookCall or joined Groundwork, which cannot be undone"; return false; }
         for (int ev = 1; ev < ML_EVENT_COUNT; ev++) {
             int n = g_nsubs[ev].load();
             for (int i = 0; i < n; i++) {
@@ -523,7 +580,11 @@ const char* TakeToast() {
 }
 }  // namespace ml
 
+// For a page that waits for a new key: mods and the loader's windows see no key for so many milliseconds (at most 2000).
+// Ask again in every frame; 0 wakes them. A key still down at waking counts from its next press on. Always returns 1: it was done.
+extern "C" int ModLoaderKeysAsleep(int milliseconds) { cfg::SleepKeys(milliseconds); return 1; }
+
 extern "C" const MLApi* ModLoaderApi(int version) {
-    if (version < 1 || version > ML_API_VERSION) return nullptr;
+    if (version < 1 || version > ML_API_VERSION || !ml::g_api.version) return nullptr;   // not filled: the loader stepped back
     return &ml::g_api;
 }

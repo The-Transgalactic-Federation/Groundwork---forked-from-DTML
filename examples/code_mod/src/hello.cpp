@@ -1,4 +1,5 @@
-// hello.cpp - a minimal code mod for the Dirt Town Mod Loader 2.0.
+// Changed for Groundwork, from veilednet's Dirt Town Mod Loader 4.1.8. MIT, see LICENSE.
+// hello.cpp - a minimal code mod for Groundwork, by the SDK of veilednet's loader.
 //
 // Installed as mods\hello\ (hello.dll + mod.toml). Press the "say hello" key (Ctrl+H unless the player changed it in
 // mod_configs\hello.ini) while in a site: a note at the top of the screen says where you are, and a paper card at
