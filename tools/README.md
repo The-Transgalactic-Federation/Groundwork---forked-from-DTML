@@ -17,35 +17,35 @@ window: in the folder, type `cmd` in Explorer's address bar and press Enter.
 
 ## dt_files.py
 
-```
-python dt_files.py list                         every file in the game's data
-python dt_files.py list machines/               only paths with this text
-python dt_files.py get machines/hooklift.toml   one file, to .\game_files\machines\hooklift.toml
-python dt_files.py get "machines/*.toml"        every file that matches
-python dt_files.py get ui/machines --out mydir  a folder, into mydir
-```
+| Command | What it does |
+| --- | --- |
+| `python dt_files.py list` | Every file in the game's data |
+| `python dt_files.py list machines/` | Only paths with this text |
+| `python dt_files.py get machines/hooklift.toml` | One file, to .\game_files\machines\hooklift.toml |
+| `python dt_files.py get "machines/*.toml"` | Every file that matches |
+| `python dt_files.py get ui/machines --out mydir` | A folder, into mydir |
 
 See [docs/GAME_FILES.md](../docs/GAME_FILES.md).
 
 ## dt_mesh.py
 
-```
-python dt_mesh.py info model.mesh                            parts, pivots, sizes, materials, colours
-python dt_mesh.py toobj model.mesh model.obj                 to OBJ + MTL, for Blender
-python dt_mesh.py obj my.obj my.mesh --like stock.mesh       OBJ to .mesh, part names and pivots from a stock model
-```
+| Command | What it does |
+| --- | --- |
+| `python dt_mesh.py info model.mesh` | Parts, pivots, sizes, materials, colours |
+| `python dt_mesh.py toobj model.mesh model.obj` | To OBJ + MTL, for Blender |
+| `python dt_mesh.py obj my.obj my.mesh --like stock.mesh` | OBJ to .mesh, part names and pivots from a stock model |
 
 Options for `obj`: `--like`, `--pivot NAME=X,Y,Z`, `--scale S`, `--turn`, `--linear-colours`. See
 [docs/MODELS.md](../docs/MODELS.md).
 
 ## dt_walk.py
 
-```
-python dt_walk.py make my.mesh --offset 0,-1.02,0.095 --box wheel_fl,wheel_fr   a new walk file
-python dt_walk.py rehash my.mesh my.walk.toml                                    only update its mesh_hash
-python dt_walk.py check machines                                                 every model in a folder
-python dt_walk.py hash my.mesh                                                   print the hash
-```
+| Command | What it does |
+| --- | --- |
+| `python dt_walk.py make my.mesh --offset 0,-1.02,0.095 --box wheel_fl,wheel_fr` | A new walk file |
+| `python dt_walk.py rehash my.mesh my.walk.toml` | Only update its mesh_hash |
+| `python dt_walk.py check machines` | Every model in a folder |
+| `python dt_walk.py hash my.mesh` | Print the hash |
 
 See [docs/MODELS.md, walk files](../docs/MODELS.md#6-walk-files).
 
@@ -53,10 +53,10 @@ See [docs/MODELS.md, walk files](../docs/MODELS.md#6-walk-files).
 
 Run `dt_check.py` on the native folder containing `format = 2`. The checker understands dependency rows, brackets, hooked attachments, buckets and ram voices. Check the result in the game's MODS page after Reload.
 
-```
-python dt_check.py mods\my_mod\official\my_mod_f2      one mod folder (the one with mod.toml)
-python dt_check.py --all mods                          every mod folder under mods
-```
+| Command | What it does |
+| --- | --- |
+| `python dt_check.py mods\my_mod\official\my_mod_f2` | One mod folder (the one with mod.toml) |
+| `python dt_check.py --all mods` | Every mod folder under mods |
 
 It checks `mod.toml`, ids and names, the tables an item may have and how many, the joint order and which body hangs
 from which, the 32 state slots (2 for each articulation and each bogie), signals that name no unit, the rows that need

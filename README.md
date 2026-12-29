@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | **Mod loader** | Loads mods. A mod asks for a thing of the game by its name. If the game changed and one thing is missing, only the part that needs it switches off. | Works in our tests. **Its source is here.** |
 | **Graphics** | DLSS (sharp picture from fewer pixels), Ray Reconstruction (cleans up traced light), Reflex (less delay), sharpening, outlines drawn at full size | DLSS, Reflex and sharpening work in our own game. Outlines work, but trees and cab lines still have faults. Ray Reconstruction is in testing. The source follows. |
-| **Our light** | Sun, shadows, sky light and bounced light, traced with rays. It will be on from the start, and you can turn it off. | In testing, and still too slow. The source follows. |
+| **Our light** | Sun, shadows, sky light and bounced light, traced with rays. You will be able to turn it on and off. | In testing, and still too slow. The source follows. |
 
 ## What is in this folder
 
@@ -28,7 +28,13 @@ The program that *makes* the lists is not published yet. So the loader knows the
 
 ## Build it yourself
 
-For people who write code. You need Windows, Visual Studio with "Desktop development with C++", and Python 3.11 or newer.
+For people who write code.
+
+- To build: 64-bit Windows and Visual Studio 2022 or newer (Community is free) with "Desktop development with C++"
+  and a Windows SDK. The build uses the x64 compiler.
+- To test as well: Python 3.11 or newer, started by the command `python`.
+
+Open a Command Prompt in the top folder of this repository (there are no submodules to fetch) and run:
 
 ```bat
 build.bat

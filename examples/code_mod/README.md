@@ -25,6 +25,10 @@ C runtime into the DLL, so players need nothing else installed.
 
 ## Install and try it
 
+You need a loader that works with your version of the game, with its list for that version. Without them the mod
+does nothing. Groundwork is not released yet: to try it now, use
+[veilednet's Dirt Town Mod Loader](https://github.com/veilednet/DirtTownModLoader).
+
 1. Make the folder `Dirt Town\mods\hello\` and copy `mod\mod.toml` and `mod\hello.dll` into it. The folder name
    matters: the code calls itself `"hello"`, and that is the name the loader knows the mod by (its settings are in
    `mod_configs\hello.ini`).

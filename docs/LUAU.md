@@ -262,11 +262,10 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD why, LPVOID) {
 The game builds each script's state the same way: Luau's libraries, the `machine` table, then `luaL_sandbox`, which
 makes `_G` read only. The loader hooks that `luaL_sandbox` call and adds its tables just before it.
 
-The loader uses no fixed addresses for this. It finds Luau's standard libraries by their tables of names in the
-game's data (`"abs"`, `"acos"`, ... for `math`), and the C API from the calls those small functions make
-(`math.abs` calls `luaL_checknumber`, then `lua_pushnumber`). Each function is checked against a second library
-function. The game's script set-up is the function that uses the text `"dig.handles"`. A new game build moves all of
-these. On a version without a list in `groundwork/places` the loader does nothing at all.
+The loader searches the game for nothing here. Where `luaL_sandbox` is called, and where each C function of Luau
+is, stands in the list for this version of the game (the names that start with `lua.` in `groundwork/places`).
+When one of these names is missing, mods get no Luau tables, and the log says which. On a version of the game
+without a list the loader does nothing at all.
 
 Source: `src/luau_bridge.cpp`.
 

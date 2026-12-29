@@ -96,7 +96,6 @@ python dt_glb.py dump.mesh dump.glb --merge hoist_lo=ram_stage0,ram_stage1,ram_s
 | `--node NAME=PARENT@X,Y,Z` | an empty node, a pin for a link or cylinder |
 | `--keep-empty` | keeps parts with no triangles |
 
-In Python, `dt_glb.Model` does the same and more (`reframe` a part around a pin, `world`, `children`), which is how
-our own build scripts make every official item from the loader models.
+In Python, `dt_glb.Model` does the same and more (`reframe` a part around a pin, `world`, `children`).
 
 *Changed for Groundwork, from veilednet's original (MIT).*

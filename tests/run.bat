@@ -4,8 +4,8 @@ rem Every test, without the game: the loader and its parts run in programs made 
 setlocal
 cd /d "%~dp0.."
 call tools\vsenv.bat || exit /b 1
-if not exist build\v4\version.dll call .\build.bat
-if not exist build\v4\version.dll exit /b 1
+rem Build first, every time: an old version.dll says nothing about the objects that the tests link.
+call .\build.bat || exit /b 1
 ml64 /nologo /c /Fobuild\v4\host_reader.obj tests\host_reader.asm || exit /b 1
 cl /nologo /W3 /EHsc /std:c++20 /MT /Fobuild\v4\host.obj /Febuild\v4\host.exe tests\host.cpp build\v4\host_reader.obj || exit /b 1
 cl /nologo /W3 /EHsc /std:c++20 /MT /Fobuild\v4\catalog.obj /Febuild\v4\catalog.exe tests\catalog.cpp || exit /b 1

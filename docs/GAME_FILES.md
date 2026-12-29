@@ -9,13 +9,13 @@ first thing you need is to see the game's own files.
 [`tools/dt_files.py`](../tools/dt_files.py) reads `data.pack` and copies files out of it. It never writes
 `data.pack`. Python 3.8 or newer, nothing to install.
 
-```
-python dt_files.py list                          every file (822 in an early 0.2.0)
-python dt_files.py list machines/hooklift        only paths with this text
-python dt_files.py get machines/hooklift.toml    one file, to .\game_files\machines\hooklift.toml
-python dt_files.py get "machines/*.toml"         every file that matches (* and ? work)
-python dt_files.py get ui/machines --out C:\dt   a whole folder, into C:\dt
-```
+| Command | What it does |
+| --- | --- |
+| `python dt_files.py list` | Every file (822 in an early 0.2.0) |
+| `python dt_files.py list machines/hooklift` | Only paths with this text |
+| `python dt_files.py get machines/hooklift.toml` | One file, to .\game_files\machines\hooklift.toml |
+| `python dt_files.py get "machines/*.toml"` | Every file that matches (* and ? work) |
+| `python dt_files.py get ui/machines --out C:\dt` | A whole folder, into C:\dt |
 
 It finds the game by itself when it sits in the game folder (or a folder below it). Otherwise add
 `--game "D:\SteamLibrary\steamapps\common\Dirt Town"`.

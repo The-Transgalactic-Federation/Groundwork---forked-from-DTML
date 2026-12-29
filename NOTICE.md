@@ -7,8 +7,8 @@ Groundwork is Ant's project, and most of our code and texts are written by AI, A
 | Files | Licence |
 | --- | --- |
 | veilednet's files, unchanged | MIT, `LICENSE` |
-| veilednet's files that we changed. Each says so in its first or last lines | MIT, `LICENSE` |
-| Our own files. Each has the notice of the Mozilla Public License at its top. Also ours: the lists in `groundwork/places` and `tests/old_numbers.json`, which holds numbers from his loader | MPL 2.0, `LICENSE-MPL-2.0.txt` |
+| veilednet's files that we changed. Each says so in its first or last lines. Also his: `.gitignore`, which we changed, and `tests/old_builds.h`, which holds numbers from his loader | MIT, `LICENSE` |
+| Our own files. Each has the notice of the Mozilla Public License at its top. Also ours: `.gitattributes`, the lists in `groundwork/places` and `tests/old_numbers.json`, which holds numbers from his loader | MPL 2.0, `LICENSE-MPL-2.0.txt` |
 | Dear ImGui, `third_party/` | MIT, in its own folder |
 
 A mod may include `sdk/groundwork.h` and have any licence of its own.

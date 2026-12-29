@@ -525,8 +525,7 @@ static bool g_attaching = false;                           // inside DllMain: a 
 static void PrepareGame() {
     FindGame();
     g_log = _wfopen((g_game / "mods" / "modloader.log").c_str(), L"w");
-    Log("%s", OWN_NAME " " OWN_VERSION ", built on veilednet's Dirt Town Mod Loader " LOADER_VERSION);
-    Log(OWN_NAME ", based on veilednet's Dirt Town Mod Loader %s | %s", LOADER_VERSION, kVersionMark);
+    Log(OWN_NAME " %s, based on veilednet's Dirt Town Mod Loader | %s", LOADER_VERSION, kVersionMark);
     places_service::Start((uint8_t*)GetModuleHandleW(nullptr), (g_game / "groundwork" / "places").c_str(), Log);
     // The list for this build and the file reader in it are all the loader cannot do without. Without them it steps back
     // whole, before it reads or writes anything of the mods: the game starts as if there were no loader.

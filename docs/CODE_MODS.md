@@ -147,14 +147,15 @@ text (like `snprintf`) and always end `out` with a 0.
 | `uintptr_t Controlled(uintptr_t site)` | the machine you drive, or your figure on foot; 0 when none |
 | `int PlayerPos(uintptr_t site, double xyz[3])` | where you are (seated: the machine's position); 1 = known |
 
-`Controlled` and `PlayerPos` return 0 on a build the loader does not know. On staging a machine bought at the
-forward station is named `delivered_<name>`: allow for that prefix when you match machines by name.
 | `int MachineName(uintptr_t machine, char* out, int n)` | a machine's name, for example `"lowboy_2"`; 0 when it cannot be read |
 | `int HookCall(const char* mod, uint32_t site_rva, uint32_t expected_target_rva, void* fn, void** orig)` | version 2: send one call of the game to `fn`; 1 = hooked. See below |
 | `const char* game_id` | version 3: the game's build id, `"d92831bb5c11"` (`""` not found). Pick your own addresses by it. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |
 | `const char* game_version` | version 3: the game's version, `"0.2.0"` |
 | `const char* steam_branch` | version 3: the Steam branch picked for the game, `"public"` or `"staging"` (`""` not from Steam). For messages only: go by `game_id` |
 | `int engine` | version 3: 1 when engine integration is available. Check individual subscription results |
+
+`Controlled` and `PlayerPos` return 0 on a build the loader does not know. On staging a machine bought at the
+forward station is named `delivered_<name>`: allow for that prefix when you match machines by name.
 
 `version.dll` also exports two plain functions for mods that do not use the SDK: `float ModLoaderNoticeBottom(void)`
 and `const char* ModLoaderVersion(void)`.

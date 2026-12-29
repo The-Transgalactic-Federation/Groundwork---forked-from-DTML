@@ -19,11 +19,19 @@ This page covers the format, the parts the game moves, and a Blender workflow wi
 
 ## 1. The quick way
 
+The first three commands get the stock model to start from, show its parts, pivots and colours, and turn it into an
+OBJ that Blender opens.
+
 ```
-python dt_files.py get machines/hooklift.mesh                      the stock model, to start from
-python dt_mesh.py info game_files\machines\hooklift.mesh           its parts, pivots and colours
-python dt_mesh.py toobj game_files\machines\hooklift.mesh hooklift.obj      open it in Blender
-    ... model your truck in Blender, export it as my_truck.obj ...
+python dt_files.py get machines/hooklift.mesh
+python dt_mesh.py info game_files\machines\hooklift.mesh
+python dt_mesh.py toobj game_files\machines\hooklift.mesh hooklift.obj
+```
+
+Now model your truck in Blender and export it as `my_truck.obj`. The next two make the game's model and its walk
+file.
+
+```
 python dt_mesh.py obj my_truck.obj hooklift_mytruck.mesh --like game_files\machines\hooklift.mesh
 python dt_walk.py make hooklift_mytruck.mesh --offset 0,-1.02,0.095 --box wheel_fl,wheel_fr,wheel_ml,wheel_mr,wheel_rl,wheel_rr
 ```
@@ -149,11 +157,11 @@ points = [ ... ]             # the corners, in body coordinates (mesh + mesh_off
 **When the model changes, the hash must change too.** Otherwise the game says *walk surface: ... was fitted to
 another mesh* and the model has no walk surface at all.
 
-```
-python dt_walk.py make hooklift_mytruck.mesh --offset 0,-1.02,0.095 --box wheel_fl,wheel_fr   a new walk file
-python dt_walk.py rehash hooklift_mytruck.mesh hooklift_mytruck.walk.toml                      only fix its hash
-python dt_walk.py check mods\my_truck\machines                                                 check every model
-```
+| Command | What it does |
+| --- | --- |
+| `python dt_walk.py make hooklift_mytruck.mesh --offset 0,-1.02,0.095 --box wheel_fl,wheel_fr` | A new walk file |
+| `python dt_walk.py rehash hooklift_mytruck.mesh hooklift_mytruck.walk.toml` | Only fix its hash |
+| `python dt_walk.py check mods\my_truck\machines` | Check every model |
 
 - `make` builds a height map of the `--main` part (default `body`; a trailer's is often `frame`, a dump body's
   `tipper`) and merges it into boxes. `--offset` is the model's `mesh_offset` from its machine file (`0,0,0` for
