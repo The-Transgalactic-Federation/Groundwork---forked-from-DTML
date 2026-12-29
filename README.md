@@ -39,4 +39,6 @@ The result is `build\v4\version.dll`. It looks for its lists in the folder `grou
 
 ## Who made it
 
+Groundwork is Ant's project. Most of our code and texts are written by AI, Anthropic's Claude and OpenAI's Codex, which check each other's work, and Ant decides and tests.
+
 The loader is built on **veilednet's Dirt Town Mod Loader 4.1.8** and the work of everyone who helped him. His files stay under the [MIT License](LICENSE). Our own files are under the [Mozilla Public License 2.0](LICENSE-MPL-2.0.txt). [NOTICE.md](NOTICE.md) says which is which.

@@ -879,14 +879,22 @@ bool WaterSessionRefused(const char* fn) {
         g_ss.online ? "" : " (this game's session flag was not found)");
     return true;
 }
+// the grid cell under one coordinate, counted from the grid's first; false when it is more than `margin` cells outside
+// the grid. Compared as a double: a point far away has a cell number that no int holds
+bool CellAlong(double at, float size, std::int32_t origin, std::uint32_t count, int margin, int* cell) {
+    const double c = std::floor(at / size) - origin;
+    if (!(c >= -margin && c < (double)count + margin)) return false;
+    *cell = (int)c;
+    return true;
+}
 // the water over one cell, in metres, with a change the game has queued but not applied yet; false when
 // unsupported or the point is off the grid
 bool WaterAt(double x, double z, double* depth) {
     std::uintptr_t g; GridInfo gi; float* a;
     if (!std::isfinite(x) || !std::isfinite(z)) return false;
     if (!g_setWater || !Grid(&g) || !ReadGrid(g_site, &gi) || !WaterArray(g, &a)) return false;
-    int ix = (int)std::floor(x / gi.cell) - gi.ox, iz = (int)std::floor(z / gi.cell) - gi.oz;
-    if (ix < 0 || iz < 0 || ix >= (int)gi.w || iz >= (int)gi.h) return false;
+    int ix, iz;
+    if (!CellAlong(x, gi.cell, gi.ox, gi.w, 0, &ix) || !CellAlong(z, gi.cell, gi.oz, gi.h, 0, &iz)) return false;
     std::uint32_t idx = (std::uint32_t)iz * gi.w + (std::uint32_t)ix;
     float pending;
     if (WaterPending(g, idx, &pending)) { *depth = pending; return std::isfinite(pending); }
@@ -906,7 +914,8 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
     using SetFn = void (*)(std::uintptr_t, std::uint32_t, float);
     auto set = (SetFn)(Base() + g_setWater);
     int r = (int)std::ceil(radius / gi.cell);
-    int cx = (int)std::floor(x / gi.cell) - gi.ox, cz = (int)std::floor(z / gi.cell) - gi.oz;
+    int cx, cz;                                        // may lie up to r cells beside the grid: the brush still reaches in
+    if (!CellAlong(x, gi.cell, gi.ox, gi.w, r, &cx) || !CellAlong(z, gi.cell, gi.oz, gi.h, r, &cz)) return 0;
     double area = (double)gi.cell * gi.cell, total = 0;
     static bool told = false;
     for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
@@ -926,9 +935,10 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
             if (!std::isfinite(now) || now < 0) now = 0;
             if (add && now >= kWaterMax) continue;               // already at the limit: leave it, do not cut it down
             double want = add ? (std::min)(now + amount, kWaterMax) : (std::max)(0.0, now - amount);
-            if (std::fabs(want - now) < 1e-5) continue;
-            set(g, idx, (float)want);
-            total += (want - now) * area;
+            const float send = (float)want;                  // what the writer is given, and so what is counted
+            if (send == now) continue;
+            set(g, idx, send);
+            total += ((double)send - now) * area;
         } __except (EXCEPTION_EXECUTE_HANDLER) { return total; }
     }
     return total;

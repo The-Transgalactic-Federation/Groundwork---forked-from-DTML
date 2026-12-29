@@ -49,4 +49,6 @@ __declspec(dllexport) void MLUnload(void) {
 - **Luau functions in scripts already running.** A machine's scripts keep the functions they got when they started.
   If your old build added any, it stays loaded so those calls stay valid. Scripts started after the reload (a new
   machine, a site load) get the new build's functions.
-- **Loader ZIPs and machine wrappers.** Restart for the loader to process changed packages. For machines installed directly into the game's MODS folder, staging2 `3c3449b46d64` has a separate Reload button there. See [native mods](OFFICIAL_MODS.md).
+- **Loader ZIPs and machine wrappers.** Restart for the loader to process changed packages. For machines installed directly into the game's MODS folder, the game has a separate Reload button there. See [native mods](OFFICIAL_MODS.md).
+
+*Changed for Groundwork, from veilednet's original (MIT).*

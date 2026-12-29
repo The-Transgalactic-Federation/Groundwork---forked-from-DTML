@@ -10,7 +10,9 @@ test mod =
 ```
 
 - Open the [inspector](INSPECTOR.md) with Ctrl+F6 in a site.
-- Set `hot reload = true` to reload [compatible native plugins](HOT_RELOAD.md). Restart for loader manifest and event changes. Use the game's Reload button for directly installed machines on the new staging2 build.
+- Set `hot reload = true` to reload [compatible native plugins](HOT_RELOAD.md). Restart for loader manifest and event changes. Use the game's Reload button for directly installed machines.
 - Set `test mod = my_folder` for one package you are porting. It ignores only that folder's game pin, for as long as the setting remains. File, dependency, machine-format and runtime checks still apply. Use a disposable profile and clear the value afterward.
 
 The F10 menu and extended Luau have independent settings. Turn modder mode off before verifying a player release.
+
+*Changed for Groundwork, from veilednet's original (MIT).*

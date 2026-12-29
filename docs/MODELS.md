@@ -129,7 +129,7 @@ Any 3D program that exports OBJ works. In Blender 4.x:
    and 9 m long.
 9. **Walk file** (next section), then test in the game.
 
-Keep the triangle count near the game's: the stock hook truck has about 113 000 triangles on public 9b728dc85f75
+Keep the triangle count near the game's: the stock hook truck had about 113 000 triangles in an old public version of the game (Groundwork has no list for it)
 (0.2.0's has 96 parts and about 387 000, with its cab inside). Small parts (bolts,
 lettering) cost the most for the least.
 
@@ -214,3 +214,5 @@ version 4 only, after the indices:
 ```
 
 The game reads version 2 for every class; write version 2.
+
+*Changed for Groundwork, from veilednet's original (MIT).*

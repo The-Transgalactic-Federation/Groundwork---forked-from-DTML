@@ -11,7 +11,7 @@ window: in the folder, type `cmd` in Explorer's address bar and press Enter.
 | `dt_files.py` | the game's own files: list them, copy any out to start from |
 | `dt_mesh.py` | models: look inside a `.mesh`, turn a Blender OBJ into a `.mesh`, and a `.mesh` back into an OBJ |
 | `dt_walk.py` | walk files: make one for a model, fix its hash after a model change, check a folder |
-| `dt_check.py` | a mod in the game's own format (format 2): flags common format issues, including staging2 machine fields (Python 3.11) |
+| `dt_check.py` | a mod in the game's own format (format 2): flags common format issues, including the newer machine fields (Python 3.11) |
 | `dt_glb.py` | a `.mesh` to a GLB for the game's own mod packer (see [docs/OFFICIAL_MODS.md](../docs/OFFICIAL_MODS.md#dt_glbpy)) |
 | `vsenv.bat` | (for building the loader) finds Visual Studio |
 
@@ -51,7 +51,7 @@ See [docs/MODELS.md, walk files](../docs/MODELS.md#6-walk-files).
 
 ## dt_check.py
 
-Run `dt_check.py` on the native folder containing `format = 2`. The checker understands staging2 dependency rows, brackets, hooked attachments, buckets and ram voices. Check the result in the game's MODS page after Reload.
+Run `dt_check.py` on the native folder containing `format = 2`. The checker understands dependency rows, brackets, hooked attachments, buckets and ram voices. Check the result in the game's MODS page after Reload.
 
 ```
 python dt_check.py mods\my_mod\official\my_mod_f2      one mod folder (the one with mod.toml)
@@ -65,3 +65,5 @@ axes, roll springs, container and tailgate, ram `load` and `revs`), file sizes, 
 16-bit PCM). Review errors against the matching game guide. Exit code 1 when anything is refused.
 
 It doesn't check number ranges or every key the game knows, so the Mods page in the game is still the last word.
+
+*Changed for Groundwork, from veilednet's original (MIT).*

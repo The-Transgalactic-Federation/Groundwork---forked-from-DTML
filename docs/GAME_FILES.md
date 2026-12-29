@@ -10,7 +10,7 @@ first thing you need is to see the game's own files.
 `data.pack`. Python 3.8 or newer, nothing to install.
 
 ```
-python dt_files.py list                          every file (822 in 0.2.0 6567e33bb70c)
+python dt_files.py list                          every file (822 in an early 0.2.0)
 python dt_files.py list machines/hooklift        only paths with this text
 python dt_files.py get machines/hooklift.toml    one file, to .\game_files\machines\hooklift.toml
 python dt_files.py get "machines/*.toml"         every file that matches (* and ? work)
@@ -52,7 +52,7 @@ Every file the game reads is listed once as `read <path>`.
 
 ## The game's machine classes
 
-The game's own machine classes, from the 0.1.0 data. 0.2.0 has no `machines/tractor.toml` (trailers are listed in
+The game's own machine classes, from the 0.1.0 data (an old version, for which Groundwork has no list). 0.2.0 has no `machines/tractor.toml` (trailers are listed in
 `machines/trailers.toml`), and many stock models have a `.coarse` file next to them.
 
 Since 3.0 the loader does not build mod machines on these classes. Change a stock machine with `[[site_edit]]`; make
@@ -113,3 +113,5 @@ The files change when the game updates. Mods that replace a whole file (`machine
 version and can miss new keys. Where you only need a line or two, use a `[[site_edit]]`
 ([editing a file](QUICKSTART.md)), which edits the game's
 current file. After an update, check that each `find` text is still there: `python dt_files.py get <path>`.
+
+*Changed for Groundwork, from veilednet's original (MIT).*

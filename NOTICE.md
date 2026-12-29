@@ -2,6 +2,8 @@
 
 The loader is built on the **Dirt Town Mod Loader by veilednet**, version 4.1.8 (<https://github.com/veilednet/DirtTownModLoader>, commit 74168ad). His releases, and the people who helped him, are in the history of this repository.
 
+Groundwork is Ant's project, and most of our code and texts are written by AI, Anthropic's Claude and OpenAI's Codex, while Ant decides and tests.
+
 | Files | Licence |
 | --- | --- |
 | veilednet's files, unchanged | MIT, `LICENSE` |

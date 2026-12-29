@@ -57,7 +57,7 @@ help = "Folds up the ramps of the nearest lowboy."   # the note above the line i
   hooked, and `Subscribe` for it returns 0. Unknown names are logged and skipped.
 - **`[[setting]]`** rows become `mod_configs\<folder>.ini`. See [Settings and keys](#settings-and-keys).
 - All plugins require a recognized build, even if they declare no events.
-- **`game`** (loader 2.0.4): the game builds a mod with its own addresses is made for, `game = ["5c25db8fe242"]`.
+- **`game`** (loader 2.0.4): the game builds a mod with its own addresses is made for, `game = ["d92831bb5c11"]`.
   Leave it out when the mod only uses events and the API. See [GAME_VERSIONS.md](GAME_VERSIONS.md).
 
 ## Binding: MLBind
@@ -94,10 +94,10 @@ The names in quotes are what `events = [...]` uses. Signatures are exactly as in
 | `"tick"` | `ML_TICK` | `void (uintptr_t site)` | once per simulation step, main thread, while a site is loaded | all |
 | `"frame"` | `ML_FRAME` | `void (uintptr_t site)` | once per frame in a site, inside the game's Dear ImGui frame (the HUD): draw your windows here | all |
 | `"draw_item"` | `ML_DRAW_ITEM` | `void (uintptr_t object, uint8_t* item)` | every draw item, before it is drawn | all |
-| `"trailer_item"` | `ML_TRAILER_ITEM` | `void (uintptr_t trailer, uint8_t* item)` | a trailer's draw items | reserved in 4.0 (was 9b728dc85f75) |
-| `"trailer_mask"` | `ML_TRAILER_MASK` | `uint64_t (uintptr_t trailer, uint32_t body, uint64_t mask)` | a trailer's soil mask; return the mask to use | reserved in 4.0 (was 9b728dc85f75) |
-| `"physics_step"` | `ML_PHYSICS_STEP` | `void (uintptr_t physics)` | just before each physics step, physics thread | reserved in 4.0 (was 9b728dc85f75) |
-| `"machine_panel"` | `ML_MACHINE_PANEL` | `void (uintptr_t captures)` | the machine panel, after its DIFF row: add rows | reserved in 4.0 (was 9b728dc85f75) |
+| `"trailer_item"` | `ML_TRAILER_ITEM` | `void (uintptr_t trailer, uint8_t* item)` | a trailer's draw items | reserved since 4.0 |
+| `"trailer_mask"` | `ML_TRAILER_MASK` | `uint64_t (uintptr_t trailer, uint32_t body, uint64_t mask)` | a trailer's soil mask; return the mask to use | reserved since 4.0 |
+| `"physics_step"` | `ML_PHYSICS_STEP` | `void (uintptr_t physics)` | just before each physics step, physics thread | reserved since 4.0 |
+| `"machine_panel"` | `ML_MACHINE_PANEL` | `void (uintptr_t captures)` | the machine panel, after its DIFF row: add rows | reserved since 4.0 |
 | `"cab_screen"` | `ML_CAB_SCREEN` | `void (uint8_t* screen, void* a, void* b, int after)` | around the game's draw of the in-cab screen: `after` = 0 before it, 1 after it | all |
 | `"camera"` | `ML_CAMERA` | `void (uintptr_t camera)` | before the game's camera update | all |
 
@@ -151,7 +151,7 @@ text (like `snprintf`) and always end `out` with a 0.
 forward station is named `delivered_<name>`: allow for that prefix when you match machines by name.
 | `int MachineName(uintptr_t machine, char* out, int n)` | a machine's name, for example `"lowboy_2"`; 0 when it cannot be read |
 | `int HookCall(const char* mod, uint32_t site_rva, uint32_t expected_target_rva, void* fn, void** orig)` | version 2: send one call of the game to `fn`; 1 = hooked. See below |
-| `const char* game_id` | version 3: the game's build id, `"5c25db8fe242"` (`""` not found). Pick your own addresses by it. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |
+| `const char* game_id` | version 3: the game's build id, `"d92831bb5c11"` (`""` not found). Pick your own addresses by it. See [GAME_VERSIONS.md](GAME_VERSIONS.md) |
 | `const char* game_version` | version 3: the game's version, `"0.2.0"` |
 | `const char* steam_branch` | version 3: the Steam branch picked for the game, `"public"` or `"staging"` (`""` not from Steam). For messages only: go by `game_id` |
 | `int engine` | version 3: 1 when engine integration is available. Check individual subscription results |
@@ -187,8 +187,10 @@ if (ml->version >= 2)
 - **Two mods on one call chain.** The second mod's `*orig` is the first mod's function, which calls the game's. The
   last one hooked is called first. Both pass the same `expected_target_rva` (the game's own function).
 - **The camera and cab screen calls are shared** (loader 4.1.8). When a mod uses the `camera` or `cab_screen` event,
-  the loader hooks those two calls itself. You can still hook them: your `*orig` runs the events and then the game's
-  function. So code before `*orig` runs before the event and the game's update, code after it runs after both.
+  the loader hooks those two calls itself. You can still hook them: your `*orig` runs the loader's function, which runs
+  the events and the game's function. On the camera call the event runs first and the game's update after it. On
+  the cab screen call the event runs twice, before the game's draw (`after` 0) and after it (`after` 1). So your
+  code before `*orig` runs before all of that, and your code after it runs after all of it.
 - **The loader's other changes are refused.** Any other call the loader changed itself (for an event or a machine
   feature) is not hooked and the log says so. Use the event for it, or ask for one.
 - `fn` must have the exact signature of the function the game calls (the Windows x64 calling convention). Your
@@ -416,3 +418,5 @@ way.
       issue on the loader's GitHub).
 - [ ] Built 64-bit with `/MT`; with Dear ImGui, exactly 1.92.9 docking with `sdk/imconfig_game.h`.
 - [ ] No `version.dll` in your zip.
+
+*Changed for Groundwork, from veilednet's original (MIT).*

@@ -385,6 +385,35 @@ static void Water() {
                   LinesWith("terrain.water", "as in veilednet") == (on ? 0 : 1), say("off on the two old builds where veilednet leaves it off, on elsewhere"));
             g_api = nullptr;
         }
+        // a grid that does not start at cell 0: here x 4 is cell (1, 1)'s neighbour to the right of -4..4
+        auto origin = [&](std::int32_t ox, std::int32_t oz) { memcpy(site + 12, &ox, 4); memcpy(site + 16, &oz, 4); };
+        start(nullptr); origin(-2, 3);
+        Check(WaterAt(-1, 9, &d) && d == 1.5 && !WaterAt(3, 3, &d) && std::fabs(EditNow(-1, 9, 0.5, 0.25, Shape::WaterAdd, -1) - 1) < 1e-4 &&
+              queued == 1 && keys[0] == 5, say("a grid with its own origin: the depth and the write of the right cell"));
+        // a brush whose centre is beside the grid still wets the cells it reaches, on both sides; one that reaches none does not
+        start(nullptr);
+        Check(std::fabs(EditNow(-0.5, 3, 2, 0.25, Shape::WaterAdd, -1) - 1) < 1e-4 && queued == 1 && keys[0] == 4 &&
+              std::fabs(EditNow(8.5, 3, 2, 0.25, Shape::WaterAdd, -1) - 1) < 1e-4 && queued == 2 && keys[1] == 7 &&
+              EditNow(-4, 3, 2, 0.25, Shape::WaterAdd, -1) == 0 && EditNow(12, 3, 2, 0.25, Shape::WaterAdd, -1) == 0 && queued == 2,
+              say("a brush centred beside the grid wets what it reaches"));
+        // points whose cell number does not fit an int
+        start(nullptr);
+        Check(!WaterAt(1e300, 3, &d) && !WaterAt(3, -1e300, &d) && !WaterAt(8589934595.0, 3, &d) &&
+              EditNow(1e300, 3, 12, 1, Shape::WaterAdd, -1) == 0 && EditNow(3, -1e300, 12, 1, Shape::WaterAdd, -1) == 0 && queued == 0,
+              say("a point far beyond an int: no depth and no write"));
+        // a made-up origin at the int's end: converted to int first, such a point becomes INT_MIN and so lands on cell 0
+        start(nullptr); origin(INT32_MIN, INT32_MIN);
+        Check(!WaterAt(1e300, 1e300, &d), say("the cell is checked before it is narrowed to an int"));
+        // the volume is what the writer was really given minus what was there
+        auto sent = [&](float before) { return ((double)values[0] - (double)before) * 4; };
+        start(nullptr);
+        double v = EditNow(1, 1, 0.5, 0.000001, Shape::WaterAdd, -1);
+        Check(queued == 1 && values[0] == 0.000001f && v == sent(0), say("a millionth of a metre on a dry cell is written and counted"));
+        start(nullptr); depths[5] = 50;
+        v = EditNow(3, 3, 0.5, 0.00002, Shape::WaterAdd, -1);
+        Check(queued == 1 && values[0] > 50 && std::fabs(v - sent(50)) < 1e-12, say("the volume of the rounded depth, not of the asked one"));
+        start(nullptr); depths[5] = 50;
+        Check(EditNow(3, 3, 0.5, 0.000001, Shape::WaterAdd, -1) == 0 && queued == 0, say("less than the depth can hold: nothing written, nothing counted"));
         start("ground.set_cell");
         Check(!WaterAt(3, 3, &d) && LinesWith("terrain.water", "") == 0, say("a list without the ground: off, and the ground's line says it"));
     }

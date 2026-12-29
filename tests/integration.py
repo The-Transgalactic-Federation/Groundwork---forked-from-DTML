@@ -126,6 +126,8 @@ def suite(root):
         assert hashfile(root/"version.dll")==hashfile(build/"version.dll")
         return log
     log = run()
+    second = log.splitlines()[1]                        # whose loader this is, and what it stands on
+    assert second == "Groundwork, based on veilednet's Dirt Town Mod Loader 4.1.8 | DT-MOD-LOADER-VERSION=4.1.8;", second
     assert "spawner on" in log and "extended Luau off" in log and "developer tools off" in log, log
     assert "Unsupported build abc123def456" in log and not (mods/"modloader_notices.txt").exists(), log
     assert "spawner = true" in ini.read_text() and "extended luau = false" in ini.read_text()

@@ -11,7 +11,7 @@ Place root keys before the first table. All keys below are optional. A plain rep
 | `name = "My mod"`, `version = "1.0"` | Display text and release version |
 | `enabled = false` | Skip this package |
 | `loader = "4.0"` | Minimum loader version. Use this if you depend on v4 behavior |
-| `game = ["3c3449b46d64"]` | Restrict to tested build IDs. Omit for portable mods |
+| `game = ["d92831bb5c11"]` | Restrict to tested build IDs. Omit for portable mods |
 | `needs = ["ui/card.jpg"]` | Files required inside your package, relative to the file root below |
 | `requires = ["base_pack"]` | Other active loader folder IDs, case-insensitive. Missing or circular dependencies skip the dependent package. `groundwork` is part of this loader: a mod with `gw_start` names it, so that a loader without Groundwork says why it skips the mod |
 | `events = ["tick"]` | Native [events](CODE_MODS.md) needed at startup |

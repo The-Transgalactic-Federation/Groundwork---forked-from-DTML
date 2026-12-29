@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// zz_breaker patch.cpp: code is changed while another thread runs it. Its own few bytes of code, nothing of the game.
+// The loader's patching of code (src/groundwork_patch.h): code is changed while another thread runs it. Its own few bytes of code, nothing of the game.
 #include "quiet.h"
 #include "../src/groundwork_patch.h"
 

@@ -6,12 +6,12 @@ Use the guide and examples for the game build you're targeting. Pack your model 
 
 1. With Python 3.11 or newer, run `python tools/dt_check.py path/to/my_truck` from the SDK directory for a format 2 package. Treat this as a first pass. It cannot verify behavior or every game rule.
 2. Place `my_truck/` directly inside the folder shown on the game's MODS page. Check for `mods/my_truck/mod.toml` in that profile.
-3. On staging2 `3c3449b46d64`, press **Reload** on the MODS page. On older builds restart the game. Check the list and try the station. Look for `mod:` lines in the profile's `log/run.*.log` if the game refuses it.
+3. Press **Reload** on the MODS page, or restart the game. Check the list and try the station. Look for `mod:` lines in the profile's `log/run.*.log` if the game refuses it.
 4. Ship that folder. Only list the loader as required if your mod actually relies on one of its features.
 
 ## Native dependencies
 
-On staging2 `3c3449b46d64` the game understands dependency rows in a format 2 machine manifest. Reference the other native mod's ID. For example, an attachment pack that needs version 2 of a carrier pack can declare
+The game understands dependency rows in a format 2 machine manifest. Reference the other native mod's ID. For example, an attachment pack that needs version 2 of a carrier pack can declare
 
 ```toml
 [[requires]]
@@ -71,11 +71,11 @@ The same build also changes trailers. They can stand on several axle lines, turn
 
 `tools/dt_check.py` notes each item that uses any of this. It does not work out which track wheels are raised, so the game may still refuse a track whose grounded wheels differ in radius.
 
-## Format 2 on staging2
+## What format 2 added
 
-Build `3c3449b46d64` adds a carrier's `[bracket]`, an attachment's `[hooks]`, an optional `[bucket]` and hydraulic audio in `[[ram_voice]]`. A bracket needs a driver's seat. A hooked attachment has one body. Use a ram voice or a bed voice on a machine, with only one of those two systems active. These are game features. The old loader catalog and bucket rows remain retired.
+The game added a carrier's `[bracket]`, an attachment's `[hooks]`, an optional `[bucket]` and hydraulic audio in `[[ram_voice]]`. A bracket needs a driver's seat. A hooked attachment has one body. Use a ram voice or a bed voice on a machine, with only one of those two systems active. These are game features. The old loader catalog and bucket rows remain retired.
 
-Build `4b79ec0bbdee` includes road drive, winches, decks, passenger seats, recovery rings, key fobs and driver rim support. Earlier builds can use the same format number with fewer features. Prefer the matching game guide for field names and limits. [Build IDs](GAME_VERSIONS.md)
+Format 2 also has road drive, winches, decks, passenger seats, recovery rings, key fobs and driver rim support. Very old versions of the game can use the same format number with fewer features. Prefer the matching game guide for field names and limits. [Build IDs](GAME_VERSIONS.md)
 
 ## dt_glb.py
 
@@ -98,3 +98,5 @@ python dt_glb.py dump.mesh dump.glb --merge hoist_lo=ram_stage0,ram_stage1,ram_s
 
 In Python, `dt_glb.Model` does the same and more (`reframe` a part around a pin, `world`, `children`), which is how
 our own build scripts make every official item from the loader models.
+
+*Changed for Groundwork, from veilednet's original (MIT).*

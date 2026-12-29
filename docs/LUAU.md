@@ -41,7 +41,7 @@ Do not name a variable `loader` yourself: it would hide the table in that part o
 | Name | Where | What |
 | --- | --- | --- |
 | `loader.version` | anywhere | The loader's version, `"4.0.1"`. |
-| `loader.game_id` | anywhere | The game build's id, the 12 hex digits on the main menu (`"6567e33bb70c"`). |
+| `loader.game_id` | anywhere | The game build's id, the 12 hex digits on the main menu (`"d92831bb5c11"`). |
 | `loader.game_version` | anywhere | The game's version, `"0.2.0"`. |
 | `loader.log(...)` | anywhere | Writes its arguments, as `tostring` shows them, to `mods\modloader.log` as `luau: ...`. |
 | `loader.key_held(mod, setting)` | anywhere | True while a key of your mod's `[[setting]]` list (in `mod_configs\<mod>.ini`) is down and the game is in front. |
@@ -110,13 +110,13 @@ point of the site. These return nil (or 0) before a site runs.
 | `terrain.dig(x, z, radius, depth)` | Lowers the ground within `radius` metres (12 at most) by `depth`, softened at the edge, eating down through the layers. Returns the cubic metres taken. |
 | `terrain.fill(x, z, radius, height [, material])` | Raises it by `height` onto the top layer; `material` is a material id (from `terrain.material`) for a new top layer. Returns the cubic metres added. |
 | `terrain.flatten(x, z, radius, level)` | Brings the ground to the height `level`. Returns the cubic metres added (negative: taken). |
-| `terrain.water(x, z)` | Metres of standing water over the ground at that point (0 when dry), or nil when the point is off the site or the game build is not supported. Only on the public build `8bc760ee0dcf`, staging4 (`c0b48cb517ec`, `778e4f870e24`) and staging5 (`b9b1e6c63227`, `d92831bb5c11`). It includes a change the game has queued but not applied yet. Loader 4.1.8. |
+| `terrain.water(x, z)` | Metres of standing water over the ground at that point (0 when dry), or nil when the point is off the site or the game build is not supported. Only on the public build `8bc760ee0dcf`, staging4 (`c0b48cb517ec`, `778e4f870e24`) and staging5 (`b9b1e6c63227`, `d92831bb5c11`): on staging3 `a6b08be93651` and `6b14b4017d86` it is left off, as in veilednet's loader. It includes a change the game has queued but not applied yet. Loader 4.1.8. |
 | `terrain.add_water(x, z, radius, depth)` | Puts `depth` metres of water on every cell within `radius` metres (12 at most; `depth` 100 at most, and no cell is given more than 100 m: a cell already that deep is left alone). Two calls on the same cell add up. Returns the cubic metres added; 0 where unsupported and in a multiplayer session. Single player only for now. Loader 4.1.8. |
 | `terrain.remove_water(x, z, radius, depth)` | Takes up to `depth` metres off every cell within `radius` (12 at most). Returns the cubic metres taken, as the depth showed when written. Water flows back: a pond refills the cells within a few steps, and in tests only about a third of the counted volume stayed away, so repeat the call each tick for a suction effect and count what you removed after the refill. 0 in a multiplayer session: single player only for now. Loader 4.1.8. |
 
 The changes go through the game's own ground edits: the game applies them on its next tick (so `terrain.height` reads the new ground a tick later), and the ground's look, its physics and what other players are sent follow as they do for a bucket's cut. The game keeps a budget of edits; a very large change in one go can be dropped (`ground: edit budget exceeded` in the game's log). The site saves the changes. Edits made in a site's first 3 seconds (while it loads, which would undo them) are held and applied then, and return 0. Machines and players on the changed ground settle onto it (tested: a dozer dropped into a pit dug under it).
 
-Water (`terrain.water`, `add_water`, `remove_water`) is only on the builds where the loader finds the game's water writer at start; the log line `luau: terrain water: set depth game+0x...` says whether it was found, and where it was not nothing is held either. Edits go through that writer, which has an edit budget: past 0x20000 pending changes it drops them, so the loader stops at half of that, to leave room for the game's own changes, and logs it once. Water edits made while the site loads are held apart from the ground ones, 64 at most, and a call like the one before it (same place, same kind) keeps the larger depth instead of adding up. `add_water` and `remove_water` work in single player only for now: in a multiplayer session they do nothing and return 0 on every game, host included, with one line in the log. In a test on `d92831bb5c11` a change the host's script made was gone again two seconds later on the host's own game and never reached the other player, so a session handles water in a way the loader does not reach yet. `terrain.water` still reads in a session. They are also off when the loader did not find this game's session flag, since it could not tell a session apart.
+Water (`terrain.water`, `add_water`, `remove_water`) works only where the list for the game build has the water rows, and is left off on `a6b08be93651` and `6b14b4017d86`. Where it works, the log says nothing about it at start. On those two builds it says `terrain.water: off on this build of the game, as in veilednet's loader`; where a row is missing, `terrain.water: off, the list for this build of the game has no <row>`; and where the ground itself is off, only the ground's line (`terrain.dig/fill/flatten: off, ...`) is there. Without water `terrain.water` returns nil, the other two return 0, and nothing is held. Edits go through the game's own water writer, which has an edit budget: past 0x20000 pending changes it drops them, so the loader stops at half of that, to leave room for the game's own changes, and logs it once. Water edits made while the site loads are held apart from the ground ones, 64 at most, and a call like the one before it (same place, same kind) keeps the larger depth instead of adding up. `add_water` and `remove_water` work in single player only for now: in a multiplayer session they do nothing and return 0 on every game, host included, with one line in the log. In a test on `d92831bb5c11` a change the host's script made was gone again two seconds later on the host's own game and never reached the other player, so a session handles water in a way the loader does not reach yet. `terrain.water` still reads in a session. They are also off when the loader did not find this game's session flag, since it could not tell a session apart.
 
 ```lua
 if terrain then
@@ -164,7 +164,7 @@ end
 
 ## Format 2: step, render and cab
 
-On game builds that read the game's mod format 2 (staging 48a77946f76f, 2026-12-09, and later), an item has up to
+On game builds that read the game's mod format 2 (since 2026-12-09, so every version Groundwork has a list for), an item has up to
 three scripts, `[scripts] step`, `render` and `cab`, each in a Luau state of its own. The loader puts its tables in
 all three. Where to call what:
 
@@ -179,7 +179,7 @@ are how a script reads the others.
 
 ## Multiplayer and players without the loader
 
-Staging2 `3c3449b46d64` can use the host's native mods for a session. A guest may have different local mods and no loader. Extended Luau applies to the whole scripting environment. Turn it off and restart before joining a host whose scripts you do not trust.
+The game can use the host's native mods for a session. A guest may have different local mods and no loader. Extended Luau applies to the whole scripting environment. Turn it off and restart before joining a host whose scripts you do not trust.
 
 - A script must work when `loader` is nil, as above. Players without the loader still have the mod's machine
   and its own features.
@@ -266,7 +266,7 @@ The loader uses no fixed addresses for this. It finds Luau's standard libraries 
 game's data (`"abs"`, `"acos"`, ... for `math`), and the C API from the calls those small functions make
 (`math.abs` calls `luaL_checknumber`, then `lua_pushnumber`). Each function is checked against a second library
 function. The game's script set-up is the function that uses the text `"dig.handles"`. A new game build moves all of
-these, and the loader finds them again. This was checked on two staging builds, d688fe6ae923 and 6567e33bb70c.
+these. On a version without a list in `groundwork/places` the loader does nothing at all.
 
 Source: `src/luau_bridge.cpp`.
 

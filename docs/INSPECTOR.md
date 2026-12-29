@@ -9,8 +9,7 @@ While the window is open the mouse is the window's; press the key again or click
 
 ## The window
 
-- **Top line**: the game build, the site's address, the number of machines and where the site keeps their list
-  (`site+0x158A0` on 6567e33bb70c), and whether the game's Luau was found.
+- **Top line**: the game build, the site's address, the number of machines and where the site keeps their list, and whether the game's Luau was found.
 - **view the site** (top line) shows the site object itself, where the game keeps the weather, the clock and the
   machine list.
 - **Left: the machines.** Every machine of the site in the game's own order: its number, name (`(you)` on the one
@@ -37,3 +36,5 @@ While the window is open the mouse is the window's; press the key again or click
 - Every machine has its name at `+0x08` (a pointer and a length) and its vtable at `+0x00`.
 
 Source: `src/inspector.cpp`.
+
+*Changed for Groundwork, from veilednet's original (MIT).*
