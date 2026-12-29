@@ -127,7 +127,7 @@ def suite(root):
         return log
     log = run()
     first = log.splitlines()[0]                         # whose loader this is, and what it stands on
-    assert first == "Groundwork 4.1.8, based on veilednet's Dirt Town Mod Loader | DT-MOD-LOADER-VERSION=4.1.8;", first
+    assert first == "Groundwork 0.3.0, based on veilednet's Dirt Town Mod Loader 4.1.8 | DT-MOD-LOADER-VERSION=4.1.8;", first
     assert log.count("veilednet") == 1, log[:600]
     assert "spawner on" in log and "extended Luau off" in log and "developer tools off" in log, log
     assert "Unsupported build abc123def456" in log and not (mods/"modloader_notices.txt").exists(), log

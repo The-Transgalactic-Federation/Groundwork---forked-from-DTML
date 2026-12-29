@@ -11,7 +11,7 @@
 | Part | What it does | How far it is |
 | --- | --- | --- |
 | **Mod loader** | Loads mods. A mod asks for a thing of the game by its name. If the game changed and one thing is missing, only the part that needs it switches off. | Works in our tests. **Its source is here.** |
-| **Graphics** | DLSS (sharp picture from fewer pixels), Ray Reconstruction (cleans up traced light), Reflex (less delay), sharpening, outlines drawn at full size | DLSS, Reflex and sharpening work in our own game. Outlines work, but trees and cab lines still have faults. Ray Reconstruction is in testing. The source follows. |
+| **Graphics** | DLSS (sharp picture from fewer pixels), Ray Reconstruction (cleans up traced light), Reflex (less delay), sharpening, outlines drawn at full size | DLSS, Reflex and sharpening already work when we play. Outlines work, but trees and cab lines still have faults. Ray Reconstruction is in testing. The source follows. |
 | **Our light** | Sun, shadows, sky light and bounced light, traced with rays. You will be able to turn it on and off. | In testing, and still too slow. The source follows. |
 
 ## What is in this folder
