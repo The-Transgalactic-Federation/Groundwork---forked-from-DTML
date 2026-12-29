@@ -1,3 +1,17 @@
+# ⛔ NOT RELEASED YET!
+
+## There is nothing to download or install here.
+
+**Want to play with mods now?** Get veilednet's Dirt Town Mod Loader instead: https://github.com/veilednet/DirtTownModLoader
+
+**What is this?** The future home of Groundwork, our own mod loader for Dirt Town. It is built on veilednet's loader.
+
+**What is in here right now?** Only an unchanged copy of his loader. None of our own work is in it yet.
+
+---
+
+*Everything below this line is veilednet's original text about his loader, not about Groundwork.*
+
 # Dirt Town Mod Loader
 
 **4.1.8** for Windows x64 supports staging5 `d92831bb5c11` (Steam 27700264), the earlier staging5 `b9b1e6c63227` (Steam 27678834), staging4 `778e4f870e24` (Steam 27634278), the earlier staging4 `c0b48cb517ec` (Steam 27601761), public and staging3 `8bc760ee0dcf` (Steam 27535554), the earlier staging3 `6b14b4017d86` (Steam 27489676), the earlier public `25c710534b58` (Steam 27366926) and staging2 `3c3449b46d64` (Steam 27345207). The loader handles file replacements, text edits, packaged sites and native plugins. Check [game builds](docs/GAME_VERSIONS.md) for older versions and plugin compatibility.
